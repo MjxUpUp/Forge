@@ -321,14 +321,17 @@ func TestRedAttempts_RedMustReachTheTest(t *testing.T) {
 	runGit(t, dir, "commit", "-m", "initial")
 	head := redFirstHead(t, dir)
 
+	// state 模拟 task start 登记后的记录：NoTestRan 在完整输出上判定，Output 是截断后
+	// 保存下来的那一份。
 	state := func(run, output string) *tasktypes.TaskState {
 		return &tasktypes.TaskState{
 			TaskRef:    "feat/x",
 			Acceptance: []tasktypes.AcceptanceCriterion{{Run: run, Passed: true}},
 			HeadCommit: head,
 			RedAttempts: []tasktypes.RedAttempt{{
-				Run: run, Exit: 1, Head: head, Output: output,
-				At: time.Now().UTC().Format(time.RFC3339),
+				Run: run, Exit: 1, Head: head, Output: truncatePreflightOutput(output),
+				NoTestRan: redNeverReachedTestOnFullOutput(output),
+				At:        time.Now().UTC().Format(time.RFC3339),
 			}},
 		}
 	}
@@ -396,22 +399,178 @@ func TestRedNeverReachedTest(t *testing.T) {
 		out  string
 		want string
 	}{
-		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.test.ts'", "Node 报 ERR_MODULE_NOT_FOUND"},
-		{"Error: Cannot find module '/r/accept.mjs'", "Node 报 Cannot find module"},
 		{"Could not find 'src/a.test.ts'", "Node 报 Could not find"},
-		// 状态里存的输出会把换行换成空格：找不到文件时存下来的就是这一行本身。
-		{"Could not find 'src/a.test.ts' ", "Node 报 Could not find"},
-		{"# ./internal/nodir\nFAIL\t./internal/nodir [setup failed]", "go test 报 [setup failed]"},
-		{"✖ ids are random\nℹ fail 3", ""},
-		{"--- FAIL: TestNew (0.00s)", ""},
+		{"Could not find 'src/a.test.ts'\n", "Node 报 Could not find"},
+		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'", "Node 报 ERR_MODULE_NOT_FOUND"},
+		{"Error: Cannot find module '/r/accept.mjs'", "Node 报 Cannot find module"},
+		{"# ./internal/nodir\nstat /r/internal/nodir: directory not found\nFAIL\t./internal/nodir [setup failed]", "go test 报 [setup failed]"},
+		{"✖ ids are random\nℹ tests 3\nℹ fail 3", ""},
+		{"--- FAIL: TestNew (0.00s)\nFAIL", ""},
 		{"", ""},
-		// 测试跑了：输出里有测试框架的统计行，断言消息里出现同一句话也不算特征。
-		{"Could not find 'config.json'\n✖ loads config\nℹ tests 1\nℹ fail 1", ""},
-		{"Could not find 'config.json' ✖ loads config ℹ tests 1 ℹ fail 1", ""},
+		{"some-other-tool: check failed with code 7", ""},
+		// Go 的 [build failed] 有意不拦：分不清「测试引用了尚未实现的符号」和普通编译错误。
+		{"./x_test.go:8:3: undefined: NewThing\nFAIL\t./x [build failed]", ""},
+		// 测试跑了：输出多于一行，哪怕第一行是被测代码打印的同一句话。
+		{"Could not find 'config.json' in /r\n✖ loads config\nℹ tests 1\nℹ fail 1", ""},
 	}
 	for _, c := range cases {
-		if got := redNeverReachedTest(c.out); got != c.want {
-			t.Errorf("redNeverReachedTest(%q) = %q, want %q", c.out, got, c.want)
+		if got := redNeverReachedTestOnFullOutput(c.out); got != c.want {
+			t.Errorf("redNeverReachedTestOnFullOutput(%q) = %q, want %q", c.out, got, c.want)
 		}
 	}
+}
+
+// TestOldRedNeverReachedTest 钉住对旧记录的判断：本字段出现之前登记的红记录只能看到
+// 截断到 300 字节、换行被换成空格的输出。在这种文本上分不清 Could not find '…' 是
+// Node 的报错还是被测代码打印的日志，所以对旧记录不按它拦截，只认不依赖位置的形态。
+func TestOldRedNeverReachedTest(t *testing.T) {
+	cases := []struct {
+		out  string
+		want string
+	}{
+		{"Could not find 'src/a.test.ts'", ""},
+		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts' imported from /r/b.ts", "Node 报 ERR_MODULE_NOT_FOUND"},
+		{"Error: Cannot find module '/r/accept.mjs' Require stack:", "Node 报 Cannot find module"},
+		{"# ./internal/nodir FAIL ./internal/nodir [setup failed]", "go test 报 [setup failed]"},
+		{"✖ ids are random ℹ tests 3 ℹ fail 3", ""},
+	}
+	for _, c := range cases {
+		if got := oldRedNeverReachedTest(c.out); got != c.want {
+			t.Errorf("oldRedNeverReachedTest(%q) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}
+
+// TestRedNeverReachedTest_UsesFullOutputBeforeTruncating 钉住判断的依据：红记录只保存
+// 截断后的输出（前 300 字节），「命令有没有跑到测试」必须在截断前的完整输出上判断。
+//
+// 两个真实形态（独立评审用实跑复现）：
+//   - 一个真的断言失败的 Node 测试，在断言前先打印了一行 Could not find '…'；
+//     完整输出里有测试框架的统计行，前 300 字节里没有。按截断后的输出判断会误拒。
+//   - 测试引用了不存在的模块，且项目没有声明 "type":"module"：Node 先打印几行警告，
+//     ERR_MODULE_NOT_FOUND 出现在第 547 字节，截断后消失。按截断后的输出判断会漏拒。
+func TestRedNeverReachedTest_UsesFullOutputBeforeTruncating(t *testing.T) {
+	warning := "Warning: MODULE_TYPELESS_PACKAGE_JSON. Module type of file:///repo/src/bad.test.js is not specified and it doesn't parse as CommonJS.\nReparsing as ES module because module syntax was detected. This incurs a performance overhead.\nTo eliminate this warning, add \"type\": \"module\" to package.json.\n"
+	log := "Could not find 'forge.yaml' in /repo or any parent directory; using defaults\n"
+	summary := "✖ new behaviour\nℹ tests 1\nℹ pass 0\nℹ fail 1"
+
+	missing := warning + "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/repo/src/missing.ts'\n" + summary
+	saved := truncatePreflightOutput(missing)
+	if strings.Contains(saved, "ERR_MODULE_NOT_FOUND") {
+		t.Fatalf("测试样例的前提不成立：截断后的输出不应再含有特征, got %q", saved)
+	}
+
+	if why := redNeverReachedTestOnFullOutput(log + summary); why != "" {
+		t.Fatalf("跑到测试并断言失败的记录不能被判为没有跑到测试, got %q", why)
+	}
+	if why := redNeverReachedTestOnFullOutput(missing); why == "" {
+		t.Fatal("特征出现在 300 字节之后时，按完整输出必须能识别")
+	}
+}
+
+// TestRedAttempts_NoTestRanField 钉住两件事：CheckRedFirst 以记录上的 NoTestRan 字段为准，
+// 不受已保存输出被截断的影响；没有这个字段的旧记录走 oldRedNeverReachedTest。
+func TestRedAttempts_NoTestRanField(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	state := func(a tasktypes.RedAttempt) *tasktypes.TaskState {
+		a.Run, a.Exit, a.Head = "node --test src/a.test.ts", 1, head
+		a.At = time.Now().UTC().Format(time.RFC3339)
+		return &tasktypes.TaskState{
+			TaskRef:     "feat/x",
+			Acceptance:  []tasktypes.AcceptanceCriterion{{Run: a.Run, Passed: true}},
+			HeadCommit:  head,
+			RedAttempts: []tasktypes.RedAttempt{a},
+		}
+	}
+
+	t.Run("字段说没跑到测试：已保存的输出看不出特征也拒绝", func(t *testing.T) {
+		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{
+			Output:    "Warning: MODULE_TYPELESS_PACKAGE_JSON. Module type of file:///repo/src/bad.test.js is not specified and it do",
+			NoTestRan: "Node 报 ERR_MODULE_NOT_FOUND",
+		}))
+		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
+			t.Fatalf("NoTestRan 非空时必须拒绝, got %v", err)
+		}
+	})
+
+	t.Run("字段为空：即使已保存的输出以 Could not find 开头也放行", func(t *testing.T) {
+		// 被测代码在断言前打印了一行日志，完整输出里有统计行，所以登记时判定为跑到了测试。
+		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{
+			Output: truncatePreflightOutput("Could not find 'forge.yaml' in /repo or any parent directory; using defaults\n✖ new behaviour\nℹ tests 1\nℹ fail 1"),
+		})); err != nil {
+			t.Fatalf("NoTestRan 为空时不能因为已保存输出的开头而拒绝, got %v", err)
+		}
+	})
+
+	t.Run("旧记录没有字段：按已保存的输出判断", func(t *testing.T) {
+		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Could not find 'src/a.test.ts'"})); err != nil {
+			t.Fatalf("旧记录的 Could not find 分不清来源，应放行, got %v", err)
+		}
+		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'"}))
+		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
+			t.Fatalf("旧记录里不依赖位置的特征仍应拒绝, got %v", err)
+		}
+	})
+}
+
+// TestRedAttempts_OtherFormsThatNeverReachedTest 钉住另外两类「没有跑到测试」的红记录，
+// 样例取自 JustForMe 的真实记录：测试引用了模块里还不存在的导出（加载阶段就失败），
+// 以及命令没有跑完（超时、命令为空、命令不存在，退出码 -1）。
+func TestRedAttempts_OtherFormsThatNeverReachedTest(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	state := func(a tasktypes.RedAttempt) *tasktypes.TaskState {
+		a.Run, a.Head = "node --test src/a.test.ts", head
+		if a.Exit == 0 {
+			a.Exit = 1
+		}
+		a.At = time.Now().UTC().Format(time.RFC3339)
+		return &tasktypes.TaskState{
+			TaskRef:     "feat/x",
+			Acceptance:  []tasktypes.AcceptanceCriterion{{Run: a.Run, Passed: true}},
+			HeadCommit:  head,
+			RedAttempts: []tasktypes.RedAttempt{a},
+		}
+	}
+	missingExport := "file:///r/src/a.test.ts:14\nSyntaxError: The requested module './lib.ts' does not provide an export named 'acceptanceItems'"
+
+	t.Run("模块缺少导出：新记录和旧记录都拒绝", func(t *testing.T) {
+		if why := redNeverReachedTestOnFullOutput(missingExport); why == "" {
+			t.Fatal("完整输出必须识别出缺少导出")
+		}
+		if why := oldRedNeverReachedTest(truncatePreflightOutput(missingExport)); why == "" {
+			t.Fatal("缺少导出的特征不依赖位置，旧记录也必须识别")
+		}
+		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: truncatePreflightOutput(missingExport)})); err == nil {
+			t.Fatal("缺少导出的红记录必须被拒")
+		}
+	})
+
+	t.Run("命令没有跑完：退出码 -1 拒绝", func(t *testing.T) {
+		for _, out := range []string{"超时", "exec: \"no-such-tool\": executable file not found in $PATH", "empty command"} {
+			err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Exit: -1, Output: out}))
+			if err == nil || !strings.Contains(err.Error(), "没有跑完") {
+				t.Fatalf("退出码 -1（%q）必须被拒, got %v", out, err)
+			}
+		}
+	})
 }

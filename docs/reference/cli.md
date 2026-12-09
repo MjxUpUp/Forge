@@ -14,14 +14,17 @@
 
 1. \`forge task start\` —— 起任务，附 baseline（验收预跑）。\`--accept "run :: expected"\` 的 run
    按空白切 argv 直接 exec，不经 shell；expected 是子串匹配，空 expected 只看退出码。
-   行为类改动要登记 \`--accept-red <命令>\`（开工时确实失败的判据），确实无可失败之物时用
+   行为类改动要登记 \`--accept-red <命令>\`（开工时确实失败的判据，失败必须是测试跑过后的断言
+   失败；找不到测试文件、找不到模块、命令超时都不算），确实无可失败之物时用
    \`--red-first-waived "<理由>"\` 显式豁免，理由会进交付单。
 2. \`forge task gate task-implement\` —— 核对确有改动；
    \`forge task verify-acceptance\` 实跑考卷并记确定性证据；
    \`git commit\` 后派只读评审 → \`forge review pass --reviewer <id> --criteria-reviewed <n>\`；
    \`forge task gate task-complete\` —— 硬查验收已实跑未过期、评审已记录、先失败证明已登记。
 
-\`forge task complete\` 只做收尾记账，不放行任何新东西；\`forge task report --ref <ref>\` 出交付单。
+\`forge task complete\` 记完成事实，记之前会再核对一次：验收已实跑且未过期、每条红判据
+开工时确实失败且失败原因是测试断言失败、同一命令现在通过；任一条不满足就拒绝完成。
+\`forge task report --ref <ref>\` 出交付单。
 
 ## change 的三份必需产物（另有 clarify 与可选 tasks）
 

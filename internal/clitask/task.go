@@ -49,7 +49,7 @@ func init() {
 	taskStartCmd.Flags().String("accept-file", "", `验收标准 YAML 文件（批量声明）：顶层 criteria:，每条 run/expected/assertions[type/arg/expected]；与 --accept 同层级、按三元组去重合并`)
 	// 先红后绿（red-first-evidence）：红判据在开工时实跑一次并保留退出码，
 	// complete 据此核对「先失败过、现在通过」——不猜 git 顺序也能核对先后。
-	taskStartCmd.Flags().StringArray("accept-red", nil, `先失败证明（可重复 --accept-red）：实现前应当失败的判据，格式 "run" 或 "run :: 说明"。开工时实跑一次并把退出码记进任务状态；task complete 要求它开工时确实失败、且同一 run 的 --accept 判据现在通过`)
+	taskStartCmd.Flags().StringArray("accept-red", nil, `先失败证明（可重复 --accept-red）：实现前应当失败的判据，格式 "run" 或 "run :: 说明"。开工时实跑一次并把退出码记进任务状态；task complete 要求它开工时确实失败、失败是因为测试跑过并断言失败（找不到测试文件、找不到模块、命令超时都不算，开工时会提示）、且同一 run 的 --accept 判据现在通过`)
 	taskStartCmd.Flags().Bool("allow-green", false, `允许 --accept-red 判据在开工时已经通过（回归修复等场景）；会记进任务状态，complete 不再要求红记录`)
 	taskStartCmd.Flags().String("red-first-waived", "", `行为类改动不做先失败证明的显式豁免理由（B2）：写进任务状态供评审查看。空 = 未豁免，task complete 要求行为类任务登记 --accept-red`)
 	taskStartCmd.Flags().String("agent", "", `实现者身份（子 agent id）。记录进任务状态，供 review pass 校验「评审者 ≠ 实现者」；不传则交付单披露「未记录实现者」`)
@@ -794,18 +794,27 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 				continue
 			}
 			code, out := runPreflightCommand(root, run)
+			// 「有没有跑到测试」在截断前的完整输出上判定：Output 只留前 300 字节，
+			// 特征可能被截掉，统计行也可能在截断处之后。
+			noTest := ""
+			if code != 0 {
+				noTest = redNeverReachedTestOnFullOutput(out)
+				if noTest == "" && redNeverStarted(tasktypes.RedAttempt{Exit: code}) {
+					noTest = "命令没有跑完（超时、命令为空，或命令不存在）"
+				}
+			}
 			state.RedAttempts = append(state.RedAttempts, tasktypes.RedAttempt{
 				Run: run, Exit: code, Output: truncatePreflightOutput(out),
-				Head: state.HeadCommit, At: now,
+				Head: state.HeadCommit, At: now, NoTestRan: noTest,
 			})
 			if code == 0 && !allowGreen {
 				return fmt.Errorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)
 			}
-			// 失败了但没跑到测试（找不到模块、包路径不存在）：这里只提示不拒绝——
-			// 拒绝会让任务开不了工，而真正的闸门是 task complete 的 CheckRedFirst。
-			// 当场说清楚，agent 不必等到完成任务时才发现这条红记录无效。
-			if why := redNeverReachedTest(truncatePreflightOutput(out)); why != "" && code != 0 {
-				fmt.Fprintf(os.Stderr, "warn: 先失败证明无效：%q 开工时失败了，但没有跑到测试（%s）——这条记录在 task complete 时会被拒绝。先把测试写出来并确认它因断言失败而变红，再重新登记\n", run, why)
+			// 失败了但没跑到测试（找不到测试文件、找不到模块、包路径不存在）：这里只
+			// 提示不拒绝——拒绝会让任务开不了工，而真正的闸门是 task complete 的
+			// CheckRedFirst。当场说清楚，agent 不必等到完成任务时才发现这条记录无效。
+			if noTest != "" {
+				fmt.Fprintf(os.Stderr, "warn: 先失败证明无效：%q 开工时失败了，但没有跑到测试（%s）——这条记录在 task complete 时会被拒绝。先把测试写出来并确认它因断言失败而变红；红记录只在 task start 时登记，届时用 forge task abort 清掉本任务状态（不动代码）后重新 task start\n", run, noTest)
 			}
 		}
 		state.AllowGreen = allowGreen

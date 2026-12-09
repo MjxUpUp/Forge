@@ -888,6 +888,10 @@ type RedAttempt struct {
 	Output string `json:"output,omitempty"`
 	Head   string `json:"head,omitempty"`
 	At     string `json:"at,omitempty"`
+	// NoTestRan 非空表示这条命令失败了但没有跑到测试，值是原因（例如
+	// "Node 报 Could not find"）。它在截断前的完整输出上判定；Output 只保留前
+	// 300 字节，不足以做这个判断。空串表示跑到了测试，或是本字段出现之前登记的记录。
+	NoTestRan string `json:"no_test_ran,omitempty"`
 }
 
 // ReviewRound records one `forge review pass` event (the reviewed snapshot +
