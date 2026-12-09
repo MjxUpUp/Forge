@@ -13,8 +13,8 @@ import (
 )
 
 // redRanOutput 是一段「测试跑过并断言失败」的输出，供只关心其他规则（是否转绿、提交
-// 时间、历史归属等）的测试构造红记录。红记录必须有输出：命令失败但没有任何输出说明
-// 没有运行任何测试，会被判定为无效（见 TestRedAttempts_EmptyOutputNeverReachedTest）。
+// 时间、历史归属等）的测试构造红记录。红记录必须有输出：命令失败但没有任何输出会被
+// 判定为无效（见 TestRedAttempts_EmptyOutputNeverReachedTest）。
 const redRanOutput = "--- FAIL: TestNew (0.00s)\n    x_test.go:5: not implemented\nFAIL"
 
 func redFirstHead(t *testing.T, dir string) string {
@@ -216,7 +216,7 @@ func TestTaskComplete_RedFirstBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/unclosed", "--branch",
-		"--accept", "test -f f.txt ::", "--accept-red", self+" -test.run=^TestRedHelper$ -- x assertion-failed"); code != 0 {
+		"--accept", "test -f f.txt ::", "--accept-red", self+" -test.run=^redHelperTarget$ -- x assertion-failed"); code != 0 {
 		t.Fatalf("task start: %s %s", out, errs)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("x"), 0o644); err != nil {
@@ -602,10 +602,10 @@ func TestRedAttempts_OtherFormsThatNeverReachedTest(t *testing.T) {
 	})
 }
 
-// TestRedHelper 不直接运行：TestMain 在看到 -test.run=^TestRedHelper$ 时已经按辅助
-// 进程处理并退出。这里保留一个空的测试函数，让那个 -test.run 参数指向一个真实存在的
-// 测试名。
-func TestRedHelper(t *testing.T) {}
+// 辅助进程的启动参数写成 -test.run=^redHelperTarget$。redHelperTarget 以小写开头，不是
+// 测试函数，Go 不会把它当作测试运行；TestMain 看到这个参数就在开头按辅助进程处理并
+// 退出，不会走到测试阶段。这里不需要留一个同名的空测试函数（空的 Test 函数会被报告
+// 为「通过」，还会被算进覆盖率）。
 
 // TestTaskStart_JudgesRedOnFullOutput 钉住 task start 的接线：「命令有没有跑到测试」
 // 必须在截断前的完整输出上判定。红记录只保存前 300 字节，这条测试让命令先输出
@@ -635,7 +635,7 @@ func TestTaskStart_JudgesRedOnFullOutput(t *testing.T) {
 	// 400 个字符会占满红记录的保存上限（300 字节），特征只出现在完整输出里。
 	prefix := strings.Repeat("x", 400)
 	tail := "Error~[ERR_MODULE_NOT_FOUND]:~Cannot~find~module~'/r/missing.ts'"
-	redCmd := self + " -test.run=^TestRedHelper$ -- " + prefix + " " + tail
+	redCmd := self + " -test.run=^redHelperTarget$ -- " + prefix + " " + tail
 
 	// runForge 把标准输出和标准错误合并后作为第一个返回值返回。
 	combined, _, code := runForge(t, dir, "task", "start", "--ref", "feat/judge-on-full-output",
@@ -698,9 +698,9 @@ func TestRedNeverReachedTest_MixedRunIsNotRejected(t *testing.T) {
 }
 
 // TestRedAttempts_EmptyOutputNeverReachedTest 钉住「命令失败了但什么都没有输出」这一类
-// 红记录：没有运行任何测试。样例取自 JustForMe 的真实记录——用 grep -q 证明「某个名字
-// 当时不在文件里」。写代码之前这个条件天然成立，它没有断言任何行为，证明不了新行为
-// 先失败过。真正断言失败的测试一定会输出内容（失败信息），所以这条规则不会误伤。
+// 红记录。样例取自 JustForMe 的真实记录——用 grep -q 证明「某个名字当时不在文件里」。
+// 写代码之前这个条件天然成立，它没有断言任何行为，证明不了新行为先失败过。依据是
+// 常见测试工具在断言失败时都会打印失败信息（见 redPrintedNothing 的说明）。
 func TestRedAttempts_EmptyOutputNeverReachedTest(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init")

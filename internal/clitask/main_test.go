@@ -18,12 +18,12 @@ import (
 func TestMain(m *testing.M) {
 	// 充当一条「被测命令」：TestTaskStart_JudgesRedOnFullOutput 把测试二进制本身
 	// 作为 --accept-red 的命令。forge 运行判据时不经过 shell（按空白切开后直接 exec），
-	// 所以内容用参数传递：-test.run=^TestRedHelper$ 加 -- <前缀> <最后一行>。参数里
+	// 所以内容用参数传递：-test.run=^redHelperTarget$ 加 -- <前缀> <最后一行>。参数里
 	// 不能有空格，所以用 ~ 代替，输出时还原。
-	// TestRedHelper 输出前缀和最后一行后以 1 退出。辅助进程不需要下面构建 forge 等
+	// 辅助进程输出前缀和最后一行后以 1 退出。辅助进程不需要下面构建 forge 等
 	// 准备工作，所以这个判断放在最前面。
 	for i, a := range os.Args {
-		if a == "-test.run=^TestRedHelper$" && i+3 < len(os.Args) {
+		if a == "-test.run=^redHelperTarget$" && i+3 < len(os.Args) {
 			// 参数依次是：-test.run=… -- <前缀> <最后一行>
 			redHelper(os.Args[i+2], os.Args[i+3])
 		}

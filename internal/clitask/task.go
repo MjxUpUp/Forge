@@ -49,7 +49,7 @@ func init() {
 	taskStartCmd.Flags().String("accept-file", "", `验收标准 YAML 文件（批量声明）：顶层 criteria:，每条 run/expected/assertions[type/arg/expected]；与 --accept 同层级、按三元组去重合并`)
 	// 先红后绿（red-first-evidence）：红判据在开工时实跑一次并保留退出码，
 	// complete 据此核对「先失败过、现在通过」——不猜 git 顺序也能核对先后。
-	taskStartCmd.Flags().StringArray("accept-red", nil, `先失败证明（可重复 --accept-red）：实现前应当失败的判据，格式 "run" 或 "run :: 说明"。开工时实跑一次并把退出码记进任务状态；task complete 要求它开工时确实失败、失败是因为测试跑过并断言失败（找不到测试文件、找不到模块、命令超时都不算，开工时会提示）、且同一 run 的 --accept 判据现在通过。命令最多运行 15 秒，超时不算红。Go 的编译失败（[build failed]）不拦：分不清是测试引用了尚未实现的符号，还是普通的编译错误`)
+	taskStartCmd.Flags().StringArray("accept-red", nil, `先失败证明（可重复 --accept-red）：实现前应当失败的判据，格式 "run" 或 "run :: 说明"。开工时实跑一次并把退出码记进任务状态；task complete 要求它开工时确实失败、失败是因为测试跑过并断言失败（找不到测试文件、找不到模块、命令超时都不算，开工时会提示）、且同一 run 的 --accept 判据现在通过。命令最多运行 15 秒，超时不算红。Go 测试编译失败（[build failed]）时不拦：从输出上分不清是测试引用了尚未实现的符号，还是别的编译错误。这样的红记录只能证明测试编译不过，登记前请确认失败的原因是前者`)
 	taskStartCmd.Flags().Bool("allow-green", false, `允许 --accept-red 判据在开工时已经通过（回归修复等场景）；会记进任务状态，complete 不再要求红记录`)
 	taskStartCmd.Flags().String("red-first-waived", "", `行为类改动不做先失败证明的显式豁免理由（B2）：写进任务状态供评审查看。空 = 未豁免，task complete 要求行为类任务登记 --accept-red`)
 	taskStartCmd.Flags().String("agent", "", `实现者身份（子 agent id）。记录进任务状态，供 review pass 校验「评审者 ≠ 实现者」；不传则交付单披露「未记录实现者」`)

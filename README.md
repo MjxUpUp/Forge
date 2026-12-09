@@ -115,7 +115,9 @@ forge change phase my-feature        # 每补一份看一次，直到 ready
 forge task start --ref feat/my-feature --branch --change my-feature --agent <实现者 id> \
   --accept "go test ./... -run TestACopy" --accept-red "go test ./... -run TestACopy"
 # 先失败证明：先把测试写出来（TestACopy 断言 A.txt 的新文案），确认它因为断言失败而变红，
-# 再登记 --accept-red。找不到测试文件、找不到模块、命令超时都不算「红过」。
+# 再登记 --accept-red。找不到测试文件、找不到模块、命令超时、没有任何输出都不算「红过」。
+# Go 测试编译失败时 forge 不拦：它只能证明测试编译不过，登记前请确认原因是测试引用了
+# 尚未实现的符号。
 ```
 
 两条 2.1 起的新默认：**实现者身份**（`--agent`）让 `review pass` 能拒绝自批；**先失败证明**

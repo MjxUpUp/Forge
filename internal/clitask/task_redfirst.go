@@ -113,7 +113,7 @@ func redNeverReachedTestOnFullOutput(output string) string {
 // 文字：前两者说明命令为什么没有跑到测试，后者说明怎么恢复。两处必须说法一致。
 const (
 	reasonNotFinished = "命令没有跑完（超时，或命令不存在、无法执行）"
-	reasonNoOutput    = "命令失败了，但没有输出任何内容，说明没有运行任何测试（例如用 grep -q 或 test -f 检查某个东西当时不存在：这只说明写代码之前它不在，没有断言任何行为）"
+	reasonNoOutput    = "命令失败了，但没有输出任何内容。断言失败的测试都会打印失败信息，所以这条命令不是一条测试（例如用 grep -q 或 test -f 检查某个东西当时不存在：这只说明写代码之前它不在，没有断言任何行为）"
 	redRecordRecovery = "先把测试写出来并确认它因为断言失败而变红，再登记 --accept-red。" +
 		"红记录只在 task start 时登记；对已经开工的任务，用 forge task abort 清掉本任务的状态（不动代码）后重新 task start。" +
 		"一次运行里同时有加载失败和断言失败时，可以把命令缩小到只跑那个断言失败的测试文件。"
@@ -126,10 +126,17 @@ func redNeverStarted(r tasktypes.RedAttempt) bool {
 	return r.Exit == -1
 }
 
-// redPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。真正断言
-// 失败的测试一定会输出失败信息，所以没有任何输出说明没有运行任何测试。这条规则不
-// 依赖具体的测试工具，也没有误伤：不存在断言失败却什么都不输出的测试工具。它对新旧
-// 记录都适用——空输出不会被截断改写。
+// redPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。
+//
+// 依据是一项观察：常见测试工具在断言失败时都会打印失败信息（实测过 go test 的普通
+// 和 -json 两种输出，以及 node --test 的普通和精简报告；go test 不带 -v 时也有
+// 131 字节）。所以一条失败了却什么都不输出的命令，多半不是测试，例如 grep -q 或
+// test -f：它们只说明某个东西当时不存在，写代码之前这个条件天然成立。
+//
+// 这不是对所有测试工具的证明。某个工具如果支持在失败时保持静默（例如 --quiet 之类
+// 的参数），它的红记录会被这条规则拒绝。遇到这种情况，去掉静默参数重新登记即可。
+// 这条规则对新旧记录都适用：空输出不会被截断改写。它只说明「不像测试」，不能证明
+// 一条有输出的命令跑的就是测试——那是整个检查一贯的取舍。
 func redPrintedNothing(r tasktypes.RedAttempt) bool {
 	return r.Exit != 0 && r.Exit != -1 && strings.TrimSpace(r.Output) == ""
 }
