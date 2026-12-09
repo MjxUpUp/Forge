@@ -12,6 +12,11 @@ import (
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
+// redRanOutput 是一段「测试跑过并断言失败」的输出，供只关心其他规则（是否转绿、提交
+// 时间、历史归属等）的测试构造红记录。红记录必须有输出：命令失败但没有任何输出说明
+// 没有运行任何测试，会被判定为无效（见 TestRedAttempts_EmptyOutputNeverReachedTest）。
+const redRanOutput = "--- FAIL: TestNew (0.00s)\n    x_test.go:5: not implemented\nFAIL"
+
 func redFirstHead(t *testing.T, dir string) string {
 	t.Helper()
 	cmd := exec.Command("git", "rev-parse", "HEAD")
@@ -66,7 +71,7 @@ func TestRedAttempts_CheckRedFirst(t *testing.T) {
 		// 那一刻的 HeadCommit，否则「开工时是红的」无从证明（review-rfe-1 P3-a：
 		// 此前这条校验没有测试，删掉它没有任何测试变红）。
 		s := green()
-		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Head: "deadbeef", At: time.Now().UTC().Format(time.RFC3339)}}
+		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Output: redRanOutput, Head: "deadbeef", At: time.Now().UTC().Format(time.RFC3339)}}
 		err := CheckRedFirst(dir, s)
 		if err == nil || !strings.Contains(err.Error(), "未绑定开工时刻") {
 			t.Fatalf("红记录 head 与开工 head 不一致必须被拒, got %v", err)
@@ -75,7 +80,7 @@ func TestRedAttempts_CheckRedFirst(t *testing.T) {
 
 	t.Run("红且已转绿放行", func(t *testing.T) {
 		s := green()
-		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Head: head, At: time.Now().UTC().Format(time.RFC3339)}}
+		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Output: redRanOutput, Head: head, At: time.Now().UTC().Format(time.RFC3339)}}
 		if err := CheckRedFirst(dir, s); err != nil {
 			t.Fatalf("红→绿应放行: %v", err)
 		}
@@ -84,7 +89,7 @@ func TestRedAttempts_CheckRedFirst(t *testing.T) {
 	t.Run("红但未转绿拒绝", func(t *testing.T) {
 		s := green()
 		s.Acceptance[0].Passed = false
-		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Head: head, At: time.Now().UTC().Format(time.RFC3339)}}
+		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Output: redRanOutput, Head: head, At: time.Now().UTC().Format(time.RFC3339)}}
 		err := CheckRedFirst(dir, s)
 		if err == nil || !strings.Contains(err.Error(), "未闭合") {
 			t.Fatalf("红但没转绿必须拒绝, got %v", err)
@@ -104,7 +109,7 @@ func TestRedAttempts_CheckRedFirst(t *testing.T) {
 		s := green()
 		// HeadCommit 与红记录 head 相同，才会走到祖先校验；否则先被「未绑定开工时刻」拦。
 		s.HeadCommit = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Head: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", At: time.Now().UTC().Format(time.RFC3339)}}
+		s.RedAttempts = []tasktypes.RedAttempt{{Run: "true", Exit: 1, Output: redRanOutput, Head: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", At: time.Now().UTC().Format(time.RFC3339)}}
 		err := CheckRedFirst(dir, s)
 		if err == nil || !strings.Contains(err.Error(), "不在当前分支历史里") {
 			t.Fatalf("非祖先红记录必须拒绝, got %v", err)
@@ -168,7 +173,7 @@ func TestTaskComplete_RedFirst(t *testing.T) {
 		return &tasktypes.TaskState{
 			Acceptance:  []tasktypes.AcceptanceCriterion{{Run: "test -f f.txt", Passed: true}},
 			HeadCommit:  head,
-			RedAttempts: []tasktypes.RedAttempt{{Run: "test -f f.txt", Exit: 1, Head: head}},
+			RedAttempts: []tasktypes.RedAttempt{{Run: "test -f f.txt", Exit: 1, Output: redRanOutput, Head: head}},
 		}
 	}
 	if err := CheckRedFirst(dir, green()); err != nil {
@@ -204,8 +209,14 @@ func TestTaskComplete_RedFirstBlocks(t *testing.T) {
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-qm", "init")
 
+	// 红命令用测试程序的辅助进程：它输出一段内容并以 1 退出，所以登记的是一条有效的红
+	// 记录（有输出）。验收判据指向一个永远不会出现的文件，这条红记录因此不会转绿。
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/unclosed", "--branch",
-		"--accept", "test -f f.txt ::", "--accept-red", "test -f never.txt"); code != 0 {
+		"--accept", "test -f f.txt ::", "--accept-red", self+" -test.run=^TestRedHelper$ -- x assertion-failed"); code != 0 {
 		t.Fatalf("task start: %s %s", out, errs)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("x"), 0o644); err != nil {
@@ -250,7 +261,7 @@ func TestRedAttempts_GoTestNormalized(t *testing.T) {
 	s := &tasktypes.TaskState{
 		Acceptance:  []tasktypes.AcceptanceCriterion{{Run: "go test -v ./...", Passed: true}},
 		HeadCommit:  head,
-		RedAttempts: []tasktypes.RedAttempt{{Run: "go test ./...", Exit: 1, Head: head}},
+		RedAttempts: []tasktypes.RedAttempt{{Run: "go test ./...", Exit: 1, Output: redRanOutput, Head: head}},
 	}
 	if err := CheckRedFirst(dir, s); err != nil {
 		t.Fatalf("go test 判据按 -v 归一化后应视为同一 run: %v", err)
@@ -297,7 +308,7 @@ func TestRedAttempts_BackdatedCommits(t *testing.T) {
 		Acceptance:  []tasktypes.AcceptanceCriterion{{Run: "true", Passed: true}},
 		HeadCommit:  start,
 		StartedAt:   started,
-		RedAttempts: []tasktypes.RedAttempt{{Run: "true", Exit: 1, Head: start, At: started.Format(time.RFC3339)}},
+		RedAttempts: []tasktypes.RedAttempt{{Run: "true", Exit: 1, Output: redRanOutput, Head: start, At: started.Format(time.RFC3339)}},
 	}
 	err := CheckRedFirst(dir, s)
 	if err == nil || !strings.Contains(err.Error(), "可疑") {
@@ -684,4 +695,49 @@ func TestRedNeverReachedTest_MixedRunIsNotRejected(t *testing.T) {
 	if why := redNeverReachedTestOnFullOutput("Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/missing.ts'\n" + onlyLoad); why == "" {
 		t.Fatal("只有加载失败的运行仍应被识别为没有跑到测试")
 	}
+}
+
+// TestRedAttempts_EmptyOutputNeverReachedTest 钉住「命令失败了但什么都没有输出」这一类
+// 红记录：没有运行任何测试。样例取自 JustForMe 的真实记录——用 grep -q 证明「某个名字
+// 当时不在文件里」。写代码之前这个条件天然成立，它没有断言任何行为，证明不了新行为
+// 先失败过。真正断言失败的测试一定会输出内容（失败信息），所以这条规则不会误伤。
+func TestRedAttempts_EmptyOutputNeverReachedTest(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	state := func(output string) *tasktypes.TaskState {
+		run := "grep -q NewThing src/app.ts"
+		return &tasktypes.TaskState{
+			TaskRef:    "feat/x",
+			Acceptance: []tasktypes.AcceptanceCriterion{{Run: run, Passed: true}},
+			HeadCommit: head,
+			RedAttempts: []tasktypes.RedAttempt{{
+				Run: run, Exit: 1, Head: head, Output: output,
+				At: time.Now().UTC().Format(time.RFC3339),
+			}},
+		}
+	}
+
+	for name, output := range map[string]string{"没有输出": "", "只有空白": "  \t "} {
+		t.Run(name, func(t *testing.T) {
+			err := CheckRedFirst(dir, state(output))
+			if err == nil || !strings.Contains(err.Error(), "没有输出") {
+				t.Fatalf("命令失败但没有任何输出的红记录必须被拒, got %v", err)
+			}
+		})
+	}
+
+	t.Run("有输出则不看这一条", func(t *testing.T) {
+		if err := CheckRedFirst(dir, state("✖ new thing (1.2ms)\nℹ tests 1\nℹ fail 1")); err != nil {
+			t.Fatalf("有输出的红记录不由这条规则处理, got %v", err)
+		}
+	})
 }

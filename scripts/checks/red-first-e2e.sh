@@ -50,12 +50,44 @@ esac
 git checkout -q - 2>/dev/null || git checkout -q master
 git branch -D feat/bad-red >/dev/null 2>&1 || true
 
-# 正路：判据 `test -f feature.txt` 开工时失败（红），补齐文件后转绿。
-"$BIN" task start --ref feat/red --branch \
-  --accept "test -f feature.txt ::" \
-  --accept-red "test -f feature.txt" >/dev/null
+# 正路：判据是一条真实的测试，开工时因为断言失败而失败（红），补上实现后转绿。
+# 红记录必须是「测试跑过并断言失败」：命令失败了但没有任何输出（例如 test -f）会被
+# 判为无效，所以这里不能用 test -f。文件用 here-document 写：printf 会把测试里的 %q
+# 当成格式符处理掉，写出来的测试文件无法编译。
+cat > go.mod <<'EOF'
+module example.com/e2e
 
-printf 'red-first e2e\n' > feature.txt
+go 1.21
+EOF
+cat > feature_test.go <<'EOF'
+package e2e
+
+import "testing"
+
+func TestFeature(t *testing.T) {
+	if Feature() != "done" {
+		t.Fatalf("Feature() = %q, want %q", Feature(), "done")
+	}
+}
+EOF
+# 开工时 Feature 返回空串：测试能够编译，并因为断言失败而变红。
+cat > feature.go <<'EOF'
+package e2e
+
+func Feature() string { return "" }
+EOF
+git add -A
+git commit -qm "test: feature"
+
+"$BIN" task start --ref feat/red --branch \
+  --accept "go test ./... :: PASS" \
+  --accept-red "go test ./..." >/dev/null
+
+cat > feature.go <<'EOF'
+package e2e
+
+func Feature() string { return "done" }
+EOF
 git add -A
 git commit -qm "feat: add feature"
 "$BIN" task gate task-implement >/dev/null
@@ -63,7 +95,7 @@ git commit -qm "feat: add feature"
 
 # 评审连续性：首轮绑定评审者，源码变更后换 id 被拒、同 id 放行。
 "$BIN" review pass --ref feat/red --reviewer e2e-reviewer --score 80 --criteria-reviewed 1 >/dev/null
-printf '// touched\n' >> feature.txt
+printf '// touched\n' >> feature.go
 git add -A
 git commit -qm "fix: touch"
 "$BIN" task verify-acceptance >/dev/null
@@ -80,10 +112,16 @@ git checkout -q master
 
 # 负例（review-rfe-1 P1-b）：红判据一直没转绿 → task complete 必须被拒。
 # 没有这一条，一个「complete 根本不检查红先绿」的二进制也能让整卷验收全绿。
+# 红记录是一条永远不通过的测试；验收判据是另一条能通过的命令，这样能走到 task complete，
+# 检验的才是「红记录没有转绿」这一条。
+printf 'module example.com/e2e\n\ngo 1.21\n' > go.mod
+printf 'package e2e\n\nimport "testing"\n\nfunc TestNeverGreen(t *testing.T) { t.Fatal("red on purpose") }\n' > never_test.go
+git add -A
+git commit -qm "test: never green"
 "$BIN" task start --ref feat/red-unclosed --branch \
-  --accept "test -f feature.txt ::" \
-  --accept-red "test -f never.txt" >/dev/null
-printf 'more\n' >> feature.txt
+  --accept "true ::" \
+  --accept-red "go test ./... -run TestNeverGreen" >/dev/null
+printf '// touched\n' >> never_test.go
 git add -A
 git commit -qm "feat: more"
 "$BIN" task gate task-implement >/dev/null

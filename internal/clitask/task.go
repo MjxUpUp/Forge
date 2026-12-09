@@ -802,6 +802,9 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 				if noTest == "" && redNeverStarted(tasktypes.RedAttempt{Exit: code}) {
 					noTest = reasonNotFinished
 				}
+				if noTest == "" && redPrintedNothing(tasktypes.RedAttempt{Exit: code, Output: out}) {
+					noTest = reasonNoOutput
+				}
 			}
 			state.RedAttempts = append(state.RedAttempts, tasktypes.RedAttempt{
 				Run: run, Exit: code, Output: truncatePreflightOutput(out),

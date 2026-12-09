@@ -48,6 +48,9 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 		if why == "" && redNeverStarted(r) {
 			why = reasonNotFinished
 		}
+		if why == "" && redPrintedNothing(r) {
+			why = reasonNoOutput
+		}
 		if why != "" {
 			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 		}
@@ -106,10 +109,11 @@ func redNeverReachedTestOnFullOutput(output string) string {
 	return ""
 }
 
-// reasonNotFinished 和 redRecordRecovery 是拒绝信息和开工提示共用的两段文字：
-// 前者说明命令没有跑完的原因，后者说明怎么恢复。两处必须说法一致。
+// reasonNotFinished、reasonNoOutput 和 redRecordRecovery 是拒绝信息和开工提示共用的
+// 文字：前两者说明命令为什么没有跑到测试，后者说明怎么恢复。两处必须说法一致。
 const (
 	reasonNotFinished = "命令没有跑完（超时，或命令不存在、无法执行）"
+	reasonNoOutput    = "命令失败了，但没有输出任何内容，说明没有运行任何测试（例如用 grep -q 或 test -f 检查某个东西当时不存在：这只说明写代码之前它不在，没有断言任何行为）"
 	redRecordRecovery = "先把测试写出来并确认它因为断言失败而变红，再登记 --accept-red。" +
 		"红记录只在 task start 时登记；对已经开工的任务，用 forge task abort 清掉本任务的状态（不动代码）后重新 task start。" +
 		"一次运行里同时有加载失败和断言失败时，可以把命令缩小到只跑那个断言失败的测试文件。"
@@ -120,6 +124,14 @@ const (
 // 没有任何测试结果，这条红记录同样证明不了新行为先失败过。
 func redNeverStarted(r tasktypes.RedAttempt) bool {
 	return r.Exit == -1
+}
+
+// redPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。真正断言
+// 失败的测试一定会输出失败信息，所以没有任何输出说明没有运行任何测试。这条规则不
+// 依赖具体的测试工具，也没有误伤：不存在断言失败却什么都不输出的测试工具。它对新旧
+// 记录都适用——空输出不会被截断改写。
+func redPrintedNothing(r tasktypes.RedAttempt) bool {
+	return r.Exit != 0 && r.Exit != -1 && strings.TrimSpace(r.Output) == ""
 }
 
 // oldJustCouldNotFind 匹配「整段输出只有一行 Could not find '…'」。保存过的旧记录里换行
