@@ -37,6 +37,9 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 		if strings.TrimSpace(r.Head) != strings.TrimSpace(s.HeadCommit) {
 			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
+		if why := redNeverReachedTest(r.Output); why != "" {
+			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试（%s）——这条记录只能证明测试或被测文件当时还不存在，证明不了新行为先失败过。先把测试写出来并确认它因断言失败而变红，再登记 --accept-red", run, why)
+		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
 			return fmt.Errorf("先失败证明可疑：%s 的提交早于任务开工时间（红快照是事后补拍的）——请在开工前登记红判据，或对回归修复用 --allow-green", older)
 		}
@@ -48,6 +51,35 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 		}
 	}
 	return nil
+}
+
+// redNeverReachedTest 报告一条红记录的输出为何属于「命令失败了，但没有跑到测试」；
+// 不属于时返回空串。
+//
+// 退出码非零只说明命令失败了。命令因为找不到测试文件、找不到模块、包路径不存在而
+// 没有执行任何测试时，这条红记录证明不了新行为先失败过。这里只认有明确特征的输出：
+// Node 的 Could not find '…' / ERR_MODULE_NOT_FOUND / Cannot find module，Go 的
+// [setup failed]。识别不出的输出一律放行——别的工具也有非零退出码，猜错会把合法的
+// 红记录拦掉。测试文件还不存在时 go test 的退出码是 0，那种情况由「开工时就已经
+// 通过」那条检查处理。
+func redNeverReachedTest(output string) string {
+	// Node 的 --test 找不到测试文件时，整段输出只有一行 Could not find '…'（这是最
+	// 常见的形态：测试还没写就登记了红判据）。测试一旦跑了，输出里会有 Node 测试
+	// 框架的统计行（ℹ tests N），哪怕某个断言消息里出现同一句话也不算。不能用
+	// 「没有换行」判断：状态里存的输出会把换行替换成空格。
+	if strings.HasPrefix(strings.TrimSpace(output), "Could not find '") && !strings.Contains(output, " tests ") {
+		return "Node 报 Could not find"
+	}
+	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") {
+		return "Node 报 ERR_MODULE_NOT_FOUND"
+	}
+	if strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
+		return "Node 报 Cannot find module"
+	}
+	if strings.Contains(output, "[setup failed]") {
+		return "go test 报 [setup failed]"
+	}
+	return ""
 }
 
 // hasPassingGreen 找同一 Run 且已通过的绿判据。两侧都过 NormalizeGoTestRun：

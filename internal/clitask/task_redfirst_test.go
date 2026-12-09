@@ -303,3 +303,115 @@ func TestRedAttempts_BackdatedCommits(t *testing.T) {
 		t.Fatalf("开工后出现早于开工时间的提交必须报可疑, got %v", err)
 	}
 }
+
+// TestRedAttempts_RedMustReachTheTest 钉住「先失败证明」的失败原因：红记录的退出码非零
+// 只说明命令失败了，不说明测试跑过并断言失败。命令因为找不到模块、找不到文件而没有
+// 跑到任何测试时，这条记录证明不了「新行为先失败过」（JustForMe 取证：61 条红记录里
+// 39 条的目标测试文件在登记时还不存在）。识别不出的输出保持放行——别的工具也有
+// 非零退出码，这里只拦有明确特征的输出。
+func TestRedAttempts_RedMustReachTheTest(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	state := func(run, output string) *tasktypes.TaskState {
+		return &tasktypes.TaskState{
+			TaskRef:    "feat/x",
+			Acceptance: []tasktypes.AcceptanceCriterion{{Run: run, Passed: true}},
+			HeadCommit: head,
+			RedAttempts: []tasktypes.RedAttempt{{
+				Run: run, Exit: 1, Head: head, Output: output,
+				At: time.Now().UTC().Format(time.RFC3339),
+			}},
+		}
+	}
+
+	// 输出取自真实运行。Node 找不到测试文件时只打印一行 Could not find '…'——这是
+	// JustForMe 红记录里最常见的形态；ERR_MODULE_NOT_FOUND 是测试文件存在、但它引用的
+	// 模块不存在时的形态。Go 的 [setup failed] 是包路径不存在时的实跑输出（测试文件
+	// 还不存在时 go test 退出码为 0，已由「开工时已通过」那条检查拦下，不在这里处理）。
+	rejected := []struct{ name, run, output string }{
+		{
+			"Node 找不到测试文件",
+			"node --test src/server/ask-user.test.ts",
+			"Could not find 'src/server/ask-user.test.ts'",
+		},
+		{
+			"Go 包路径不存在",
+			"go test ./internal/nodir -run TestNew",
+			"# ./internal/nodir\nstat /repo/internal/nodir: directory not found\nFAIL\t./internal/nodir [setup failed]",
+		},
+		{
+			"Node 测试引用了不存在的模块",
+			"node --test src/server/ids.test.ts",
+			"node:internal/modules/esm/resolve:272\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/repo/src/server/ids.ts'",
+		},
+	}
+	for _, c := range rejected {
+		t.Run(c.name, func(t *testing.T) {
+			err := CheckRedFirst(dir, state(c.run, c.output))
+			if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
+				t.Fatalf("命令没有跑到测试的红记录必须被拒, got %v", err)
+			}
+		})
+	}
+
+	accepted := []struct{ name, run, output string }{
+		{
+			"Node 断言失败",
+			"node --test src/server/ids.test.ts",
+			"✖ ids are random (13.5ms)\nℹ tests 3\nℹ pass 0\nℹ fail 3",
+		},
+		{
+			"Go 断言失败",
+			"go test ./internal/x -v -run TestNew",
+			"=== RUN   TestNew\n    x_test.go:5: not implemented\n--- FAIL: TestNew (0.00s)\nFAIL",
+		},
+		{
+			"识别不出的输出",
+			"some-other-tool --check",
+			"some-other-tool: check failed with code 7",
+		},
+	}
+	for _, c := range accepted {
+		t.Run(c.name, func(t *testing.T) {
+			if err := CheckRedFirst(dir, state(c.run, c.output)); err != nil {
+				t.Fatalf("断言失败或识别不出的输出应放行, got %v", err)
+			}
+		})
+	}
+}
+
+// TestRedNeverReachedTest 钉住识别范围的边界：只认有明确特征的输出，识别不出的一律
+// 视为「跑到了测试」。放宽到模糊匹配会误伤别的工具的非零退出码。
+func TestRedNeverReachedTest(t *testing.T) {
+	cases := []struct {
+		out  string
+		want string
+	}{
+		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.test.ts'", "Node 报 ERR_MODULE_NOT_FOUND"},
+		{"Error: Cannot find module '/r/accept.mjs'", "Node 报 Cannot find module"},
+		{"Could not find 'src/a.test.ts'", "Node 报 Could not find"},
+		// 状态里存的输出会把换行换成空格：找不到文件时存下来的就是这一行本身。
+		{"Could not find 'src/a.test.ts' ", "Node 报 Could not find"},
+		{"# ./internal/nodir\nFAIL\t./internal/nodir [setup failed]", "go test 报 [setup failed]"},
+		{"✖ ids are random\nℹ fail 3", ""},
+		{"--- FAIL: TestNew (0.00s)", ""},
+		{"", ""},
+		// 测试跑了：输出里有测试框架的统计行，断言消息里出现同一句话也不算特征。
+		{"Could not find 'config.json'\n✖ loads config\nℹ tests 1\nℹ fail 1", ""},
+		{"Could not find 'config.json' ✖ loads config ℹ tests 1 ℹ fail 1", ""},
+	}
+	for _, c := range cases {
+		if got := redNeverReachedTest(c.out); got != c.want {
+			t.Errorf("redNeverReachedTest(%q) = %q, want %q", c.out, got, c.want)
+		}
+	}
+}

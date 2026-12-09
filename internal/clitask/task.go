@@ -801,6 +801,12 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			if code == 0 && !allowGreen {
 				return fmt.Errorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)
 			}
+			// 失败了但没跑到测试（找不到模块、包路径不存在）：这里只提示不拒绝——
+			// 拒绝会让任务开不了工，而真正的闸门是 task complete 的 CheckRedFirst。
+			// 当场说清楚，agent 不必等到完成任务时才发现这条红记录无效。
+			if why := redNeverReachedTest(truncatePreflightOutput(out)); why != "" && code != 0 {
+				fmt.Fprintf(os.Stderr, "warn: 先失败证明无效：%q 开工时失败了，但没有跑到测试（%s）——这条记录在 task complete 时会被拒绝。先把测试写出来并确认它因断言失败而变红，再重新登记\n", run, why)
+			}
 		}
 		state.AllowGreen = allowGreen
 	}
