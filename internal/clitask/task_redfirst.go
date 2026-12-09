@@ -3,6 +3,7 @@ package clitask
 import (
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -45,10 +46,10 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 			why = oldRedNeverReachedTest(r.Output)
 		}
 		if why == "" && redNeverStarted(r) {
-			why = "命令没有跑完（超时、命令为空，或命令不存在）"
+			why = reasonNotFinished
 		}
 		if why != "" {
-			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试（%s）——这条记录只能证明测试或被测文件当时还不存在，证明不了新行为先失败过。先把测试写出来并确认它因断言失败而变红；红记录只在 task start 时登记，所以要恢复请用 forge task abort 清掉本任务的状态（不动代码），再重新 task start 并登记 --accept-red", run, why)
+			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
 			return fmt.Errorf("先失败证明可疑：%s 的提交早于任务开工时间（红快照是事后补拍的）——请在开工前登记红判据，或对回归修复用 --allow-green", older)
@@ -84,45 +85,64 @@ func redNeverReachedTestOnFullOutput(output string) string {
 	// 常见的形态：测试还没写就登记了红判据）。要求整段输出就这一行：测试一旦跑了，
 	// 输出里会有 Node 测试框架的统计行，哪怕被测代码在断言前打印了同一句话。
 	if o := strings.TrimSpace(output); strings.HasPrefix(o, "Could not find '") && !strings.Contains(o, "\n") {
-		return "Node 报 Could not find"
+		return "Node 找不到测试文件，这条命令没有运行任何测试"
 	}
-	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") {
-		return "Node 报 ERR_MODULE_NOT_FOUND"
+	// 一次运行里既有加载失败又有断言失败（例如 node --test 跑两个文件，一个引用了不存在
+	// 的模块，另一个真的断言失败）：有测试跑过并断言失败，这次运行是有效的。AssertionError
+	// 只在测试执行并断言失败时出现；✖ failing tests: 这种汇总行在只有加载失败时也有，
+	// 不能当作依据。
+	if strings.Contains(output, "AssertionError") {
+		return ""
 	}
-	if strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
-		return "Node 报 Cannot find module"
+	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") || strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
+		return "Node 加载测试时找不到需要的模块，没有运行任何测试"
 	}
 	if strings.Contains(output, "does not provide an export named") {
-		return "Node 报 SyntaxError：模块缺少测试要的导出"
+		return "Node 加载测试时发现模块缺少测试要的导出，没有运行任何测试"
 	}
 	if strings.Contains(output, "[setup failed]") {
-		return "go test 报 [setup failed]"
+		return "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"
 	}
 	return ""
 }
 
-// redNeverStarted 报告一条红记录是否因为命令没有跑起来而失败。runPreflightCommand 在
-// 命令超时、命令为空、命令不存在或没有执行权限时记退出码 -1（见 task_preflight.go）。
-// 这些情况下没有任何测试结果，这条红记录同样证明不了新行为先失败过。
+// reasonNotFinished 和 redRecordRecovery 是拒绝信息和开工提示共用的两段文字：
+// 前者说明命令没有跑完的原因，后者说明怎么恢复。两处必须说法一致。
+const (
+	reasonNotFinished = "命令没有跑完（超时，或命令不存在、无法执行）"
+	redRecordRecovery = "先把测试写出来并确认它因为断言失败而变红，再登记 --accept-red。" +
+		"红记录只在 task start 时登记；对已经开工的任务，用 forge task abort 清掉本任务的状态（不动代码）后重新 task start。" +
+		"一次运行里同时有加载失败和断言失败时，可以把命令缩小到只跑那个断言失败的测试文件。"
+)
+
+// redNeverStarted 报告一条红记录是否因为命令没有跑完而失败。runPreflightCommand 在
+// 命令超时、命令不存在或没有执行权限时记退出码 -1（见 task_preflight.go）。这些情况下
+// 没有任何测试结果，这条红记录同样证明不了新行为先失败过。
 func redNeverStarted(r tasktypes.RedAttempt) bool {
 	return r.Exit == -1
 }
 
+// oldJustCouldNotFind 匹配「整段输出只有一行 Could not find '…'」。保存过的旧记录里换行
+// 已被换成空格，所以用整体匹配来判断后面是否还有别的内容。
+var oldJustCouldNotFind = regexp.MustCompile(`^Could not find '[^']+'$`)
+
 // oldRedNeverReachedTest 用于本字段出现之前登记的红记录：只能看到截断到 300 字节、
-// 换行被换成空格之后的输出。在这里只认不依赖位置的形态；Could not find 无法在截断
-// 后的文本上与「被测代码打印的日志」区分，所以对旧记录不按它拦截。
+// 换行被换成空格之后的输出。在这里只认不依赖位置的特征。Could not find '…' 只在
+// 保存下来的输出整体就是这一行时才算：后面还跟着其他内容时，分不清它来自 Node 还是
+// 被测代码打印的日志；整段输出就这一行时可以确定是 Node 的报错，因为测试一旦跑过，
+// 输出里还会有测试框架的行。
 func oldRedNeverReachedTest(output string) string {
-	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") {
-		return "Node 报 ERR_MODULE_NOT_FOUND"
+	if oldJustCouldNotFind.MatchString(strings.TrimSpace(output)) {
+		return "Node 找不到测试文件，这条命令没有运行任何测试"
 	}
-	if strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
-		return "Node 报 Cannot find module"
+	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") || strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
+		return "Node 加载测试时找不到需要的模块，没有运行任何测试"
 	}
 	if strings.Contains(output, "does not provide an export named") {
-		return "Node 报 SyntaxError：模块缺少测试要的导出"
+		return "Node 加载测试时发现模块缺少测试要的导出，没有运行任何测试"
 	}
 	if strings.Contains(output, "[setup failed]") {
-		return "go test 报 [setup failed]"
+		return "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"
 	}
 	return ""
 }

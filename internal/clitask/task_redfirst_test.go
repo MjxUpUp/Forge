@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MjxUpUp/Forge/internal/taskpipeline"
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
@@ -336,10 +337,14 @@ func TestRedAttempts_RedMustReachTheTest(t *testing.T) {
 		}
 	}
 
-	// 输出取自真实运行。Node 找不到测试文件时只打印一行 Could not find '…'——这是
-	// JustForMe 红记录里最常见的形态；ERR_MODULE_NOT_FOUND 是测试文件存在、但它引用的
-	// 模块不存在时的形态。Go 的 [setup failed] 是包路径不存在时的实跑输出（测试文件
-	// 还不存在时 go test 退出码为 0，已由「开工时已通过」那条检查拦下，不在这里处理）。
+	// 样例按真实输出的形态写成，路径做了简化，不是逐字照抄：
+	//   - Could not find '…'：Node 找不到测试文件时只打印这一行，是 JustForMe 红记录里
+	//     最常见的形态。
+	//   - ERR_MODULE_NOT_FOUND：测试文件存在、但它引用的模块不存在时的形态。
+	//   - [setup failed]：包路径不存在时 go test 的输出（测试文件还不存在时 go test
+	//     退出码为 0，已由「开工时已通过」那条检查拦下，不在这里处理）。
+	// 涉及真实输出细节的判定另有测试，用的是逐字照抄的输出：
+	// TestRedNeverReachedTest_MixedRunIsNotRejected 的样例取自 Node v24.22.1。
 	rejected := []struct{ name, run, output string }{
 		{
 			"Node 找不到测试文件",
@@ -399,11 +404,11 @@ func TestRedNeverReachedTest(t *testing.T) {
 		out  string
 		want string
 	}{
-		{"Could not find 'src/a.test.ts'", "Node 报 Could not find"},
-		{"Could not find 'src/a.test.ts'\n", "Node 报 Could not find"},
-		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'", "Node 报 ERR_MODULE_NOT_FOUND"},
-		{"Error: Cannot find module '/r/accept.mjs'", "Node 报 Cannot find module"},
-		{"# ./internal/nodir\nstat /r/internal/nodir: directory not found\nFAIL\t./internal/nodir [setup failed]", "go test 报 [setup failed]"},
+		{"Could not find 'src/a.test.ts'", "Node 找不到测试文件，这条命令没有运行任何测试"},
+		{"Could not find 'src/a.test.ts'\n", "Node 找不到测试文件，这条命令没有运行任何测试"},
+		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'", "Node 加载测试时找不到需要的模块，没有运行任何测试"},
+		{"Error: Cannot find module '/r/accept.mjs'", "Node 加载测试时找不到需要的模块，没有运行任何测试"},
+		{"# ./internal/nodir\nstat /r/internal/nodir: directory not found\nFAIL\t./internal/nodir [setup failed]", "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"},
 		{"✖ ids are random\nℹ tests 3\nℹ fail 3", ""},
 		{"--- FAIL: TestNew (0.00s)\nFAIL", ""},
 		{"", ""},
@@ -421,17 +426,22 @@ func TestRedNeverReachedTest(t *testing.T) {
 }
 
 // TestOldRedNeverReachedTest 钉住对旧记录的判断：本字段出现之前登记的红记录只能看到
-// 截断到 300 字节、换行被换成空格的输出。在这种文本上分不清 Could not find '…' 是
-// Node 的报错还是被测代码打印的日志，所以对旧记录不按它拦截，只认不依赖位置的形态。
+// 截断到 300 字节、换行被换成空格的输出。在这种文本上，后面还跟着其他内容的
+// Could not find '…' 分不清是 Node 的报错还是被测代码打印的日志，不拦；但整段保存下来的
+// 输出就是这一行时可以确定是 Node 的报错（测试一旦跑过，输出里还会有测试框架的行），
+// 这种要拦。
 func TestOldRedNeverReachedTest(t *testing.T) {
 	cases := []struct {
 		out  string
 		want string
 	}{
-		{"Could not find 'src/a.test.ts'", ""},
-		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts' imported from /r/b.ts", "Node 报 ERR_MODULE_NOT_FOUND"},
-		{"Error: Cannot find module '/r/accept.mjs' Require stack:", "Node 报 Cannot find module"},
-		{"# ./internal/nodir FAIL ./internal/nodir [setup failed]", "go test 报 [setup failed]"},
+		{"Could not find 'src/a.test.ts'", "Node 找不到测试文件，这条命令没有运行任何测试"},
+		{"Could not find 'src/a.test.ts' ", "Node 找不到测试文件，这条命令没有运行任何测试"},
+		// 后面还有内容：可能是一行日志后面跟着测试输出，不拦。
+		{"Could not find 'config.json' in /r ✖ loads config ℹ tests 1 ℹ fail 1", ""},
+		{"Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts' imported from /r/b.ts", "Node 加载测试时找不到需要的模块，没有运行任何测试"},
+		{"Error: Cannot find module '/r/accept.mjs' Require stack:", "Node 加载测试时找不到需要的模块，没有运行任何测试"},
+		{"# ./internal/nodir FAIL ./internal/nodir [setup failed]", "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"},
 		{"✖ ids are random ℹ tests 3 ℹ fail 3", ""},
 	}
 	for _, c := range cases {
@@ -496,7 +506,7 @@ func TestRedAttempts_NoTestRanField(t *testing.T) {
 	t.Run("字段说没跑到测试：已保存的输出看不出特征也拒绝", func(t *testing.T) {
 		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{
 			Output:    "Warning: MODULE_TYPELESS_PACKAGE_JSON. Module type of file:///repo/src/bad.test.js is not specified and it do",
-			NoTestRan: "Node 报 ERR_MODULE_NOT_FOUND",
+			NoTestRan: "Node 加载测试时找不到需要的模块，没有运行任何测试",
 		}))
 		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
 			t.Fatalf("NoTestRan 非空时必须拒绝, got %v", err)
@@ -513,10 +523,16 @@ func TestRedAttempts_NoTestRanField(t *testing.T) {
 	})
 
 	t.Run("旧记录没有字段：按已保存的输出判断", func(t *testing.T) {
-		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Could not find 'src/a.test.ts'"})); err != nil {
-			t.Fatalf("旧记录的 Could not find 分不清来源，应放行, got %v", err)
+		// 保存下来的输出整体就是一行 Node 的报错，可以确定来源：拒绝。
+		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Could not find 'src/a.test.ts'"}))
+		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
+			t.Fatalf("旧记录整体只有一行 Could not find 时应拒绝, got %v", err)
 		}
-		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'"}))
+		// Could not find 后面还跟着别的内容：分不清是日志还是报错，放行。
+		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Could not find 'config.json' in /r ✖ loads config ℹ tests 1"})); err != nil {
+			t.Fatalf("旧记录的 Could not find 后面还有内容时应放行, got %v", err)
+		}
+		err = CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/a.ts'"}))
 		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
 			t.Fatalf("旧记录里不依赖位置的特征仍应拒绝, got %v", err)
 		}
@@ -573,4 +589,99 @@ func TestRedAttempts_OtherFormsThatNeverReachedTest(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRedHelper 不直接运行：TestMain 在看到 -test.run=^TestRedHelper$ 时已经按辅助
+// 进程处理并退出。这里保留一个空的测试函数，让那个 -test.run 参数指向一个真实存在的
+// 测试名。
+func TestRedHelper(t *testing.T) {}
+
+// TestTaskStart_JudgesRedOnFullOutput 钉住 task start 的接线：「命令有没有跑到测试」
+// 必须在截断前的完整输出上判定。红记录只保存前 300 字节，这条测试让命令先输出
+// 400 个字符再输出特征，所以特征不会出现在已保存的输出里——如果接线改回对截断后的
+// 输出做判断，NoTestRan 会是空的，测试变红。
+func TestTaskStart_JudgesRedOnFullOutput(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	// forge 只在声明了契约的仓库里记录任务状态。
+	if _, stderr, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("forge change init exited %d: %s", code, stderr)
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// forge 按空白切分命令、不经 shell，所以参数里不能有空格：用 ~ 代替，辅助进程
+	// 输出时还原。输出的特征与 Node 的真实报错一致（Error 后有一个空格）。
+	// 400 个字符会占满红记录的保存上限（300 字节），特征只出现在完整输出里。
+	prefix := strings.Repeat("x", 400)
+	tail := "Error~[ERR_MODULE_NOT_FOUND]:~Cannot~find~module~'/r/missing.ts'"
+	redCmd := self + " -test.run=^TestRedHelper$ -- " + prefix + " " + tail
+
+	// runForge 把标准输出和标准错误合并后作为第一个返回值返回。
+	combined, _, code := runForge(t, dir, "task", "start", "--ref", "feat/judge-on-full-output",
+		"--title", "judge red on full output", "--agent", "test",
+		"--accept", "true ::", "--accept-red", redCmd)
+	if code != 0 {
+		t.Fatalf("task start exited %d: %s", code, combined)
+	}
+
+	state, err := taskpipeline.LoadTaskState(dir, "feat/judge-on-full-output")
+	if err != nil {
+		t.Fatalf("load task state: %v", err)
+	}
+	if len(state.RedAttempts) != 1 {
+		t.Fatalf("want 1 red attempt, got %d", len(state.RedAttempts))
+	}
+	got := state.RedAttempts[0]
+	if got.Exit != 1 {
+		t.Fatalf("red command should exit 1, got %d (output %q)", got.Exit, got.Output)
+	}
+	if strings.Contains(got.Output, "ERR_MODULE_NOT_FOUND") {
+		t.Fatalf("测试样例的前提不成立：已保存的输出不应含有特征, got %q", got.Output)
+	}
+	if got.NoTestRan == "" {
+		t.Fatalf("特征出现在 300 字节之后：NoTestRan 必须按完整输出判定为非空 (run=%q exit=%d output=%q)", got.Run, got.Exit, got.Output)
+	}
+	if !strings.Contains(combined, "先失败证明无效") {
+		t.Fatalf("登记无效红记录时应在终端提示, output: %q", combined)
+	}
+}
+
+// TestRedNeverReachedTest_MixedRunIsNotRejected 钉住一次运行里既有断言失败又有加载
+// 失败的情况：例如 node --test 同时跑两个文件，一个真的断言失败，另一个引用了不存在的
+// 模块。这次运行确实有测试跑过并断言失败，记录有效，不能因为输出里同时出现了加载
+// 失败的特征就整条拒绝（独立评审第二轮用实跑复现）。
+//
+// 样例取自 Node v24.22.1 的真实输出（路径已简化）。✖ failing tests: 这种汇总行在只有
+// 加载失败时也会出现，不能作为「有断言失败」的依据；AssertionError 才是。
+func TestRedNeverReachedTest_MixedRunIsNotRejected(t *testing.T) {
+	mixed := "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/missing.ts' imported from /r/src/bad.test.js\n" +
+		"✖ src/bad.test.js (70.158ms)\n✖ new behaviour (0.8906ms)\nℹ tests 2\nℹ pass 0\nℹ fail 2\n" +
+		"✖ failing tests:\ntest at src/ok.test.js:3:1\n✖ new behaviour (0.8906ms)\n" +
+		"AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n1 !== 2\n" +
+		"code: 'ERR_ASSERTION', actual: 1, expected: 2, operator: 'strictEqual'\n"
+	if why := redNeverReachedTestOnFullOutput(mixed); why != "" {
+		t.Fatalf("有断言失败的运行不能被判为没有跑到测试, got %q", why)
+	}
+	// 旧记录只保存了前 300 字节：断言失败出现在输出靠后的位置，保存不下来。对旧记录
+	// 无法确认这次运行是否有效，所以保持拒绝，由提示里的说明告诉用户怎么处理。
+	if why := oldRedNeverReachedTest(truncatePreflightOutput(mixed)); why == "" {
+		t.Fatal("旧记录看不到后面的断言失败，应保持拒绝")
+	}
+
+	// 只有加载失败的汇总行不算断言失败：仍然拒绝。
+	onlyLoad := "✖ src/bad.test.js (70.158ms)\n✖ failing tests:\ntest at src/bad.test.js:1:1\n" +
+		"✖ src/bad.test.js (70.158ms)\n'test failed'\n"
+	if why := redNeverReachedTestOnFullOutput("Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/r/missing.ts'\n" + onlyLoad); why == "" {
+		t.Fatal("只有加载失败的运行仍应被识别为没有跑到测试")
+	}
 }

@@ -113,11 +113,14 @@ forge change clarify my-feature --by-human --note "只改 A.txt 的文案，不�
 # 补齐 goal.md（三段）/ change.md（改动·影响·验证）/ acceptance.md
 forge change phase my-feature        # 每补一份看一次，直到 ready
 forge task start --ref feat/my-feature --branch --change my-feature --agent <实现者 id> \
-  --accept "test -f A.txt" --accept-red "test -f A.txt"   # --accept-red：开工时它应当失败
+  --accept "go test ./... -run TestACopy" --accept-red "go test ./... -run TestACopy"
+# 先失败证明：先把测试写出来（TestACopy 断言 A.txt 的新文案），确认它因为断言失败而变红，
+# 再登记 --accept-red。找不到测试文件、找不到模块、命令超时都不算「红过」。
 ```
 
 两条 2.1 起的新默认：**实现者身份**（`--agent`）让 `review pass` 能拒绝自批；**先失败证明**
-（`--accept-red`）让 `task complete` 能证明判据在实现前确实红过（没有可失败的场景可不登记，
+（`--accept-red`）让 `task complete` 能证明测试在实现前确实因为断言失败而红过（没有可失败的
+场景可不登记，
 交付单会如实写「未登记」）。
 
 带 `--change` 时那个 change 必须已 `ready`（阶段机只读文件，不写状态）；不带
