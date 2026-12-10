@@ -357,8 +357,11 @@ func TestTaskGate_PassesWithoutCompleting(t *testing.T) {
 	runGit(t, dir, `config`, `user.name`, `t`)
 	runGit(t, dir, `add`, `.`)
 	runGit(t, dir, `commit`, `-m`, `base`)
+	// 这条测试只关心「门禁通过后任务不被标记为完成」，不关心先失败证明。任务改了源码，
+	// 按规则需要登记红判据或说明理由；这里说明理由，让任务能走到最后一道门禁。
 	gateOut, _, code := runForge(t, dir, `task`, `start`, `--ref`, `feat/gate-active`,
-		`--accept`, `go version :: go version`)
+		`--accept`, `go version :: go version`,
+		`--red-first-waived`, `本测试只验证门禁通过后任务仍为 active，不涉及行为改动`)
 	if code != 0 {
 		t.Fatalf(`task start failed: %s`, gateOut)
 	}

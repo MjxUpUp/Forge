@@ -164,6 +164,16 @@ func runTaskGate(cmd *cobra.Command, args []string) error {
 		if err := CheckRedFirstReadOnly(root, state); err != nil {
 			return err
 		}
+		// 「已登记」的检查同理，顺序与 `task complete` 一致（先声明、后红记录）：改了源码
+		// 却没有登记任何红判据的任务，此前能通过门禁，到最后一条命令才被拒。这项检查只读
+		// 任务状态和文件列表，没有副作用。
+		changed, cerr := taskpipeline.TaskChangedFilesStrict(root, state)
+		if cerr != nil {
+			return fmt.Errorf("红先绿已声明检查无法进行：%w。恢复路径：确认 git 可用且仓库完整（git status）后重试", cerr)
+		}
+		if err := CheckRedFirstDeclared(state, changed); err != nil {
+			return err
+		}
 	}
 
 	// Token 成本熔断（advisory）：task 累计估算 token 超阈值则警示。让 token 计量不止于

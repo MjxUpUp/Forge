@@ -1154,3 +1154,52 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	}
 	return string(out)
 }
+
+// TestTaskCompleteGate_ChecksRedFirstDeclared 钉住完成门禁与 task complete 同口径的另一处：
+// 改了源码却没有登记任何红判据的任务，`task complete` 会以「先失败证明未登记」拒绝，完成
+// 门禁也应当在门禁这一步拒绝，不能让问题拖到最后一条命令。
+// 这个任务带的是 Go 源码文件，属于「行为类改动」。
+func TestTaskCompleteGate_ChecksRedFirstDeclared(t *testing.T) {
+	t.Setenv(`FORGE_DATA_HOME`, t.TempDir())
+	t.Setenv(`HOME`, t.TempDir())
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	if out, errs, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("change init: %s %s", out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "init")
+
+	// 没有登记 --accept-red，也没有用 --red-first-waived 说明理由。
+	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/no-red", "--branch",
+		"--accept", "true ::"); code != 0 {
+		t.Fatalf("task start: %s %s", out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "feature.go"), []byte("package main\n\nfunc feature() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "feat: work")
+	for _, args := range [][]string{
+		{"task", "gate", "task-implement"},
+		{"task", "verify-acceptance"},
+		{"review", "pass", "--ref", "feat/no-red", "--reviewer", "rev-no-red", "--score", "80", "--criteria-reviewed", "0"},
+	} {
+		if out, errs, code := runForge(t, dir, args...); code != 0 {
+			t.Fatalf("%v: %s %s", args, out, errs)
+		}
+	}
+	out, _, code := runForge(t, dir, "task", "gate", "task-complete")
+	if code == 0 {
+		t.Fatalf("改了源码却没有登记红判据时完成门禁应被拒，却通过了: %s", out)
+	}
+	if !strings.Contains(out, "先失败证明未登记") {
+		t.Fatalf("完成门禁的拒绝理由应是「先失败证明未登记」: %s", out)
+	}
+}
