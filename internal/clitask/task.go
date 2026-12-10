@@ -110,6 +110,8 @@ func init() {
 	taskOverrideCmd.Flags().String("ref", "", "任务 ref（默认当前活跃任务）")
 	taskOverrideCmd.Flags().String("work-activity", "", "设为 disable 跳过 read-before-edit/work-activity 门禁")
 	taskOverrideCmd.Flags().String("acceptance-gate", "", `设为 disable 跳过 task-complete 的 acceptance pre-flight 门禁`)
+	taskOverrideCmd.Flags().String("red-first", "", `设为 disable 跳过「先失败证明无效」这一项拒绝（红记录没有跑到测试）。必须同时用 --reason 写明理由；红记录没有转绿等其他检查照常进行`)
+	taskOverrideCmd.Flags().String("reason", "", `--red-first disable 的理由（必填）：写进审计记录和交付单，供评审查看`)
 	taskOverrideCmd.Flags().String("skill-decisions", "", `设为 disable 跳过 skill-decisions guardrail（改 SKILL.md 必须记决策）`)
 	taskListCmd.Flags().Bool("plan-conversion", false, "输出 plan-first advisory 转化率报告（已发/已转化/未转化/未发有方案四计数）")
 	taskScopeAddCmd.Flags().String("ref", "", "指定任务引用（不依赖活跃任务检测）")
@@ -223,7 +225,7 @@ var taskScopeShowCmd = &cobra.Command{
 	RunE:  runTaskScopeShow,
 }
 var taskOverrideCmd = &cobra.Command{
-	Use:   `override [--work-activity disable] [--acceptance-gate disable] [--skill-decisions disable]`,
+	Use:   `override [--work-activity disable] [--acceptance-gate disable] [--skill-decisions disable] [--red-first disable --reason "<理由>"]`,
 	Short: "设置 per-task 逃生舱（优先全局 env，不污染他任务；验证类降 evidence 强度到 Weak（重证据按证据缩放豁免），work-activity 是节奏门禁不降强度）",
 	RunE:  runTaskOverride,
 }

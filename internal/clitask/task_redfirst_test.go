@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MjxUpUp/Forge/internal/checklog"
 	"github.com/MjxUpUp/Forge/internal/taskpipeline"
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
@@ -740,4 +741,165 @@ func TestRedAttempts_EmptyOutputNeverReachedTest(t *testing.T) {
 			t.Fatalf("有输出的红记录不由这条规则处理, got %v", err)
 		}
 	})
+}
+
+// TestTaskOverride_RedFirst 钉住先失败证明的豁免：进行中的任务带着一条无效的红记录时，
+// 可以用一个显式的、带理由的豁免完成，不必中止任务再重开。
+//
+// 场景与真实情况一致：红命令是 test -f，它没有输出，按规则不是有效的红记录。
+//   - 不设豁免：task complete 被拒绝。
+//   - 豁免不带理由：命令失败，之后 task complete 仍然被拒绝。
+//   - 豁免带理由：task complete 通过。
+func TestTaskOverride_RedFirst(t *testing.T) {
+	t.Setenv(`FORGE_DATA_HOME`, t.TempDir())
+	t.Setenv(`HOME`, t.TempDir())
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	if out, errs, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("change init: %s %s", out, errs)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "init")
+
+	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/stale-red", "--branch",
+		"--accept", "true ::", "--accept-red", "test -f missing.txt"); code != 0 {
+		t.Fatalf("task start: %s %s", out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte("done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "feat: work")
+	for _, args := range [][]string{
+		{"task", "gate", "task-implement"},
+		{"task", "verify-acceptance"},
+		{"review", "pass", "--ref", "feat/stale-red", "--reviewer", "rev-stale", "--score", "80", "--criteria-reviewed", "0"},
+		{"task", "gate", "task-complete"},
+	} {
+		if out, errs, code := runForge(t, dir, args...); code != 0 {
+			t.Fatalf("%v: %s %s", args, out, errs)
+		}
+	}
+
+	// 不设豁免：无效的红记录让 task complete 被拒绝。
+	out, _, code := runForge(t, dir, "task", "complete")
+	if code == 0 {
+		t.Fatalf("带着无效红记录时 task complete 应被拒，却通过了: %s", out)
+	}
+	if !strings.Contains(out, "先失败证明无效") {
+		t.Fatalf("拒绝理由应是「先失败证明无效」: %s", out)
+	}
+
+	// 不设豁免时，交付单就应当把这条记录标出来，不必等到 task complete 才发现。
+	report, _, _ := runForge(t, dir, "task", "report", "--ref", "feat/stale-red")
+	if line := redFirstReportLine(t, report); !strings.Contains(line, "1 条没有跑到测试") || !strings.Contains(line, "按现行规则无效") {
+		t.Fatalf("不设豁免时交付单应标出无效的红记录: %s", line)
+	}
+
+	// 豁免不带理由：命令失败，任务状态不变。
+	out, _, code = runForge(t, dir, "task", "override", "--ref", "feat/stale-red", "--red-first", "disable")
+	if code == 0 {
+		t.Fatalf("不带理由的豁免应被拒绝，却通过了: %s", out)
+	}
+	if _, _, code := runForge(t, dir, "task", "complete"); code == 0 {
+		t.Fatal("豁免没有生效：task complete 不应通过")
+	}
+
+	// 豁免带理由：task complete 通过。
+	if out, _, code := runForge(t, dir, "task", "override", "--ref", "feat/stale-red",
+		"--red-first", "disable", "--reason", "任务在规则收紧之前开工，红记录已无法重新登记"); code != 0 {
+		t.Fatalf("带理由的豁免应成功: %s", out)
+	}
+	// 设置豁免后，交付单写明这条记录已豁免、不算有效的先失败证明，并带上理由。
+	report, _, _ = runForge(t, dir, "task", "report", "--ref", "feat/stale-red")
+	if line := redFirstReportLine(t, report); !strings.Contains(line, "已豁免") || !strings.Contains(line, "不算有效的先失败证明") || !strings.Contains(line, "任务在规则收紧之前开工") {
+		t.Fatalf("设置豁免后交付单应写明已豁免及理由: %s", line)
+	}
+	if out, _, code := runForge(t, dir, "task", "complete"); code != 0 {
+		t.Fatalf("设置豁免后 task complete 应通过: %s", out)
+	}
+
+	// 豁免是有代价的：使用后留一条审计记录，写明被豁免的命令和理由。
+	entries, err := checklog.LoadForTask(dir, "feat/stale-red")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var escapes []*checklog.Entry
+	for i := range entries {
+		if entries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&entries[i]) == taskpipeline.EscapeGateRedFirst {
+			escapes = append(escapes, &entries[i])
+		}
+	}
+	if len(escapes) != 1 {
+		t.Fatalf("应恰好有一条先失败证明豁免的审计记录, got %d", len(escapes))
+	}
+	if d := escapes[0].Detail; !strings.Contains(d, "test -f missing.txt") || !strings.Contains(d, "任务在规则收紧之前开工") {
+		t.Fatalf("审计记录应写明被豁免的命令和理由, got %q", d)
+	}
+}
+
+// redFirstReportLine 取出交付单里「先失败证明」那一行。
+func redFirstReportLine(t *testing.T, report string) string {
+	t.Helper()
+	for _, l := range strings.Split(report, "\n") {
+		if strings.Contains(l, "先失败证明") {
+			return strings.TrimSpace(l)
+		}
+	}
+	t.Fatalf("交付单缺少「先失败证明」一行:\n%s", report)
+	return ""
+}
+
+// TestTaskOverride_RedFirstDoesNotCoverOtherRejections 钉住豁免的范围：它只放行
+// 「红记录没有跑到测试」这一种拒绝。红记录没有转绿时，设置了豁免的任务仍然不能完成。
+func TestTaskOverride_RedFirstDoesNotCoverOtherRejections(t *testing.T) {
+	t.Setenv(`FORGE_DATA_HOME`, t.TempDir())
+	t.Setenv(`HOME`, t.TempDir())
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	if out, errs, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("change init: %s %s", out, errs)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "init")
+
+	// 红命令是测试程序的辅助进程：它有输出、以 1 退出，是一条有效的红记录；验收判据
+	// 是另一条命令，所以这条红记录永远不会转绿。
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/never-green", "--branch",
+		"--accept", "true ::", "--accept-red", self+" -test.run=^redHelperTarget$ -- x assertion-failed"); code != 0 {
+		t.Fatalf("task start: %s %s", out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte("done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "feat: work")
+	for _, args := range [][]string{
+		{"task", "gate", "task-implement"},
+		{"task", "verify-acceptance"},
+		{"task", "override", "--ref", "feat/never-green", "--red-first", "disable", "--reason", "任何理由都不应放行其他拒绝"},
+		{"review", "pass", "--ref", "feat/never-green", "--reviewer", "rev-never", "--score", "80", "--criteria-reviewed", "0"},
+		{"task", "gate", "task-complete"},
+	} {
+		if out, errs, code := runForge(t, dir, args...); code != 0 {
+			t.Fatalf("%v: %s %s", args, out, errs)
+		}
+	}
+	out, _, code := runForge(t, dir, "task", "complete")
+	if code == 0 {
+		t.Fatalf("红记录没有转绿时，设置了豁免也不应完成，却通过了: %s", out)
+	}
+	if !strings.Contains(out, "未闭合") {
+		t.Fatalf("拒绝理由应是「未闭合」: %s", out)
+	}
 }

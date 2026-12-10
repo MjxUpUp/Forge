@@ -209,6 +209,11 @@ type TaskOverrides struct {
 	WorkActivity   string `json:"work_activity,omitempty"`   // "disable" 跳过 read-before-edit / work-activity 门禁
 	TestCoverage   string `json:"test_coverage,omitempty"`   // "disable" 跳过 test-coverage 门禁
 	AcceptanceGate string `json:"acceptance_gate,omitempty"` // "disable" 跳过 task-complete acceptance pre-flight 门禁
+	// RedFirst 为 "disable" 时，task complete 不再因为「红记录没有跑到测试」而拒绝。
+	// 只放行这一种拒绝：红记录没有转绿、红记录的提交不在当前历史里等仍然拒绝。
+	// 设置时必须写理由（RedFirstReason），理由进审计记录和交付单。
+	RedFirst       string `json:"red_first,omitempty"`
+	RedFirstReason string `json:"red_first_reason,omitempty"`
 	SkillDecisions string `json:"skill_decisions,omitempty"` // "disable" 跳过 skill-decisions guardrail（改 SKILL.md 必须记决策）
 	DocGate        string `json:"doc_gate,omitempty"`        // "disable" 跳过 task-complete doc pre-flight（输出→回检门禁；轮次上限后的放行须人工确认后走这里）
 	ArtifactChain  string `json:"artifact_chain,omitempty"`  // "disable" 跳过产物链分档执法与漂移 pre-flight（artifact-chain-workflow.md §2/§5 逃生舱）

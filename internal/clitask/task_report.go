@@ -285,16 +285,33 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 		// 豁免不是「没登记」：理由必须随交付单走到评审眼前，否则显式豁免退化成静默跳过。
 		rep.RedFirstLine = "豁免登记（理由：" + strings.TrimSpace(state.RedFirstWaived) + "）——本次没有先失败证明" + suffix
 	case len(state.RedAttempts) > 0:
-		red, turned := 0, 0
+		// 被豁免的记录单独计数：它们没有跑到测试，不是有效的先失败证明。任务设置了豁免
+		// （--red-first disable）时，完成检查放行这些记录；交付单必须同样把它们标出来，
+		// 否则读起来像是「有一条先失败证明，只是还没转绿」。依据是每条记录自身是否跑到了
+		// 测试，不看任务有没有设置豁免——本来有效的记录不能被算成已豁免。
+		red, turned, waived := 0, 0, 0
 		for _, r := range state.RedAttempts {
-			if r.Exit != 0 {
-				red++
-				if hasPassingGreen(state, strings.TrimSpace(r.Run)) {
-					turned++
-				}
+			if r.Exit == 0 {
+				continue
+			}
+			red++
+			if redNeverReachedReason(r) != "" {
+				waived++
+				continue
+			}
+			if hasPassingGreen(state, strings.TrimSpace(r.Run)) {
+				turned++
 			}
 		}
-		rep.RedFirstLine = fmt.Sprintf("%d 条（开工时失败 %d），其中已转绿 %d", len(state.RedAttempts), red, turned) + suffix
+		// 跑到了测试的记录数是 red-waived：已豁免的记录不是有效的先失败证明，不计入。
+		rep.RedFirstLine = fmt.Sprintf("%d 条（开工时失败 %d，其中 %d 条跑到了测试），已转绿 %d", len(state.RedAttempts), red, red-waived, turned) + suffix
+		if waived > 0 {
+			if taskpipeline.RedFirstOverridden(state.Overrides) {
+				rep.RedFirstLine += fmt.Sprintf("；另有 %d 条没有跑到测试、已豁免（不算有效的先失败证明；理由：%s）", waived, strings.TrimSpace(state.Overrides.RedFirstReason))
+			} else {
+				rep.RedFirstLine += fmt.Sprintf("；另有 %d 条没有跑到测试（按现行规则无效，完成时会被拒绝）", waived)
+			}
+		}
 		if strings.TrimSpace(state.RedFirstWaived) != "" {
 			// 既有红记录又有豁免：不能只说豁免，已有证据必须一起露出来。
 			rep.RedFirstLine += "；另有豁免登记（理由：" + strings.TrimSpace(state.RedFirstWaived) + "）"

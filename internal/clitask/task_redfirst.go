@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MjxUpUp/Forge/internal/checklog"
 	"github.com/MjxUpUp/Forge/internal/taskpipeline"
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
@@ -38,20 +39,18 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 		if strings.TrimSpace(r.Head) != strings.TrimSpace(s.HeadCommit) {
 			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
-		// NoTestRan 由 task start 在截断前的完整输出上算出。本字段出现之前登记的红记录
-		// 没有它，只能退回看已保存的输出：那是截断到 300 字节、换行被换成空格之后的
-		// 文本，特征可能已被截掉，所以对旧记录只拦确定无疑的形态（见 oldRedNeverReachedTest）。
-		why := r.NoTestRan
-		if why == "" {
-			why = oldRedNeverReachedTest(r.Output)
-		}
-		if why == "" && redNeverStarted(r) {
-			why = reasonNotFinished
-		}
-		if why == "" && redPrintedNothing(r) {
-			why = reasonNoOutput
-		}
-		if why != "" {
+		if why := redNeverReachedReason(r); why != "" {
+			// 任务设置了先失败证明的豁免：放行这一条记录，并写审计记录。只放行「没有跑到
+			// 测试」这一种拒绝——下面关于提交时间、历史归属、是否转绿的检查照常进行。
+			if taskpipeline.RedFirstOverridden(s.Overrides) {
+				row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, s.TaskRef,
+					"先失败证明已豁免："+why+"；理由："+s.Overrides.RedFirstReason+"；命令："+run)
+				row.TaskRef = s.TaskRef
+				if err := checklog.Record(root, row); err != nil {
+					return fmt.Errorf("先失败证明已豁免，但审计记录写入失败：%w", err)
+				}
+				continue
+			}
 			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
@@ -164,6 +163,26 @@ func oldRedNeverReachedTest(output string) string {
 		return "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"
 	}
 	return ""
+}
+
+// redNeverReachedReason 报告一条红记录为什么「失败了，但没有跑到测试」；跑到了测试
+// 时返回空串。完成时的检查（CheckRedFirst）和交付单（task report）都用这一个函数，
+// 两处对同一条记录的判断因此不会不一致。
+func redNeverReachedReason(r tasktypes.RedAttempt) string {
+	// NoTestRan 由 task start 在截断前的完整输出上算出。本字段出现之前登记的红记录
+	// 没有它，只能退回看已保存的输出：那是截断到 300 字节、换行被换成空格之后的
+	// 文本，特征可能已被截掉，所以对旧记录只拦确定无疑的形态（见 oldRedNeverReachedTest）。
+	why := r.NoTestRan
+	if why == "" {
+		why = oldRedNeverReachedTest(r.Output)
+	}
+	if why == "" && redNeverStarted(r) {
+		why = reasonNotFinished
+	}
+	if why == "" && redPrintedNothing(r) {
+		why = reasonNoOutput
+	}
+	return why
 }
 
 // hasPassingGreen 找同一 Run 且已通过的绿判据。两侧都过 NormalizeGoTestRun：

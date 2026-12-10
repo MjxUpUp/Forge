@@ -430,6 +430,8 @@
       "path": "forge task override",
       "flags": [
         "acceptance-gate",
+        "reason",
+        "red-first",
         "ref",
         "skill-decisions",
         "work-activity"

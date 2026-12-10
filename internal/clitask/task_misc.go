@@ -325,6 +325,26 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 		state.Overrides.ArtifactChain = "disable"
 		changed = true
 	}
+	rf, _ := cmd.Flags().GetString("red-first")
+	if rf != "" {
+		if rf != "disable" {
+			return fmt.Errorf(`--red-first 只接受 disable，got %q`, rf)
+		}
+		// 理由必填：这个豁免放行的是一条证明不了「新行为先失败过」的红记录，为什么
+		// 可以放行必须写下来，供评审查看。先校验再改状态——不带理由时任务状态不变。
+		reason := ""
+		if r, _ := cmd.Flags().GetString("reason"); strings.TrimSpace(r) != "" {
+			reason = strings.TrimSpace(r)
+		}
+		if reason == "" {
+			return fmt.Errorf(`--red-first disable 必须同时用 --reason "<理由>" 写明原因：例如「任务在规则收紧之前开工，红记录已无法重新登记」`)
+		}
+		state.Overrides.RedFirst = "disable"
+		state.Overrides.RedFirstReason = reason
+		changed = true
+	} else if cmd.Flags().Changed("reason") {
+		return fmt.Errorf(`--reason 只与 --red-first disable 一起使用`)
+	}
 	if !changed {
 		fmt.Printf("当前 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
 		fmt.Println(`设置：--work-activity disable / --acceptance-gate disable（验证类逃生降证据强度到 Weak，重证据任务按证据缩放豁免；work-activity 不降）`)
@@ -361,6 +381,13 @@ func describeOverrides(o taskpipeline.TaskOverrides) string {
 	}
 	if o.ArtifactChain == "disable" {
 		parts = append(parts, "artifact-chain=disable")
+	}
+	if o.RedFirst == "disable" {
+		if r := strings.TrimSpace(o.RedFirstReason); r != "" {
+			parts = append(parts, "red-first=disable（理由："+r+"）")
+		} else {
+			parts = append(parts, "red-first=disable")
+		}
 	}
 	if len(parts) == 0 {
 		return "（无）"

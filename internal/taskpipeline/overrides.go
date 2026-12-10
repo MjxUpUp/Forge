@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/MjxUpUp/Forge/internal/checklog"
+	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
 // escapeDisabled 报告 which（"work-activity"/"test-coverage"/"skill-decisions"）逃生舱
@@ -40,6 +41,16 @@ func escapeDisabled(state *TaskState, which, envVar string) bool {
 		}
 	}
 	return os.Getenv(envVar) == "disable"
+}
+
+// EscapeGateRedFirst 是先失败证明豁免在审计记录里使用的检查名。
+const EscapeGateRedFirst = "red-first"
+
+// RedFirstOverridden 报告任务的豁免设置里是否打开了先失败证明的豁免。与其他逃生舱不同，
+// 它只看 per-task Overrides，不支持环境变量：这个豁免必须带理由（见 TaskOverrides.
+// RedFirstReason），是一个需要留下说明的显式决定，不应该能用一个环境变量静默打开。
+func RedFirstOverridden(o tasktypes.TaskOverrides) bool {
+	return o.RedFirst == "disable"
 }
 
 // taskEscapeHatchRecorded 报告任务的 checklog 是否含任一 CheckEscapeHatch 条目。
