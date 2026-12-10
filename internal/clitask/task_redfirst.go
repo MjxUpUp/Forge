@@ -18,9 +18,46 @@ import (
 // 这是机制能证明「测试先行」的唯一形态：它不猜 git 提交顺序、不看提交信息，只看
 // 开工时实跑留下的退出码，以及此刻的绿判据。按 as 空（老任务）时零行为变化。
 //
+// 任务设置了先失败证明的豁免时，被豁免的红记录在这里放行并写一条审计记录。因此
+// 这个函数有副作用，只由 `forge task complete` 调用；只查看、不记录的场合（完成门禁）
+// 用 CheckRedFirstReadOnly。
+//
 // CheckRedFirst verifies the red-before-green fact: every --accept-red command must
 // have failed at task start, and the green criterion with the same Run must pass now.
 func CheckRedFirst(root string, s *tasktypes.TaskState) error {
+	for _, r := range excusedRedAttempts(s) {
+		row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, s.TaskRef,
+			"先失败证明已豁免："+redNeverReachedReason(r)+"；理由："+s.Overrides.RedFirstReason+"；命令："+strings.TrimSpace(r.Run))
+		row.TaskRef = s.TaskRef
+		if err := checklog.Record(root, row); err != nil {
+			return fmt.Errorf("先失败证明已豁免，但审计记录写入失败：%w", err)
+		}
+	}
+	return checkRedFirst(root, s)
+}
+
+// CheckRedFirstReadOnly 与 CheckRedFirst 的判定完全相同，但不写审计记录。完成门禁用它：
+// 门禁可能被反复运行，每次都留一条审计记录会让记录失去意义。
+func CheckRedFirstReadOnly(root string, s *tasktypes.TaskState) error {
+	return checkRedFirst(root, s)
+}
+
+// excusedRedAttempts 返回任务里被豁免的红记录：任务设置了豁免，且这条记录没有跑到
+// 测试。任务没有设置豁免时返回空。
+func excusedRedAttempts(s *tasktypes.TaskState) []tasktypes.RedAttempt {
+	if s == nil || !taskpipeline.RedFirstOverridden(s.Overrides) {
+		return nil
+	}
+	var out []tasktypes.RedAttempt
+	for _, r := range s.RedAttempts {
+		if strings.TrimSpace(r.Run) != "" && r.Exit != 0 && redNeverReachedReason(r) != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func checkRedFirst(root string, s *tasktypes.TaskState) error {
 	if s == nil || len(s.RedAttempts) == 0 {
 		return nil
 	}
@@ -40,15 +77,10 @@ func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
 		if why := redNeverReachedReason(r); why != "" {
-			// 任务设置了先失败证明的豁免：放行这一条记录，并写审计记录。只放行「没有跑到
-			// 测试」这一种拒绝——下面关于提交时间、历史归属、是否转绿的检查照常进行。
+			// 任务设置了先失败证明的豁免：放行这一条记录。只放行「没有跑到测试」这一种
+			// 拒绝——下面关于提交时间、历史归属、是否转绿的检查照常进行。审计记录由
+			// CheckRedFirst 在调用这里之前写，这里不写：门禁会反复运行，不能每次都留记录。
 			if taskpipeline.RedFirstOverridden(s.Overrides) {
-				row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, s.TaskRef,
-					"先失败证明已豁免："+why+"；理由："+s.Overrides.RedFirstReason+"；命令："+run)
-				row.TaskRef = s.TaskRef
-				if err := checklog.Record(root, row); err != nil {
-					return fmt.Errorf("先失败证明已豁免，但审计记录写入失败：%w", err)
-				}
 				continue
 			}
 			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)

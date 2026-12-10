@@ -158,6 +158,12 @@ func runTaskGate(cmd *cobra.Command, args []string) error {
 		if err := taskpipeline.CheckCompleteAcceptancePrereqs(root, state); err != nil {
 			return err
 		}
+		// 先失败证明同理，与 `task complete` 同口径：红记录无效、没有转绿等问题要在
+		// 门禁这一步就报出来。用只检查的版本——门禁可能被反复运行，不能每次都写审计记录
+		// （被豁免记录的审计由 `task complete` 写）。
+		if err := CheckRedFirstReadOnly(root, state); err != nil {
+			return err
+		}
 	}
 
 	// Token 成本熔断（advisory）：task 累计估算 token 超阈值则警示。让 token 计量不止于

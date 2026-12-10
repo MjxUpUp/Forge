@@ -229,18 +229,31 @@ func TestTaskComplete_RedFirstBlocks(t *testing.T) {
 		{"task", "gate", "task-implement"},
 		{"task", "verify-acceptance"},
 		{"review", "pass", "--ref", "feat/unclosed", "--reviewer", "rev-unclosed", "--score", "80", "--criteria-reviewed", "0"},
-		{"task", "gate", "task-complete"},
 	} {
 		if out, errs, code := runForge(t, dir, args...); code != 0 {
 			t.Fatalf("%v: %s %s", args, out, errs)
 		}
 	}
-	out, errs, code := runForge(t, dir, "task", "complete")
+	// 完成门禁与 task complete 同口径：红判据没有转绿，在门禁这一步就被拦住，理由是「未闭合」
+	// （没有被豁免的记录，所以这一条拒绝与豁免无关）。
+	out, errs, code := runForge(t, dir, "task", "gate", "task-complete")
 	if code == 0 {
-		t.Fatalf("红判据未转绿时 task complete 应被拒，却通过了: %s", out)
+		t.Fatalf("红判据未转绿时完成门禁应被拒，却通过了: %s", out)
 	}
 	if !strings.Contains(out+errs, "未闭合") {
-		t.Fatalf("拒绝理由应含「未闭合」: %s %s", out, errs)
+		t.Fatalf("完成门禁的拒绝理由应含「未闭合」: %s %s", out, errs)
+	}
+	// 门禁没过，任务不能完成：task complete 也拒绝。
+	if out, _, code := runForge(t, dir, "task", "complete"); code == 0 {
+		t.Fatalf("红判据未转绿时 task complete 应被拒，却通过了: %s", out)
+	}
+	// 红判据这一层的检查本身没有被削弱：直接调用检查函数，同样因为「未闭合」拒绝。
+	state, err := taskpipeline.LoadTaskState(dir, "feat/unclosed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckRedFirstReadOnly(dir, state); err == nil || !strings.Contains(err.Error(), "未闭合") {
+		t.Fatalf("红判据未转绿时检查函数应拒绝，理由为「未闭合」, got %v", err)
 	}
 }
 
@@ -777,23 +790,28 @@ func TestTaskOverride_RedFirst(t *testing.T) {
 		{"task", "gate", "task-implement"},
 		{"task", "verify-acceptance"},
 		{"review", "pass", "--ref", "feat/stale-red", "--reviewer", "rev-stale", "--score", "80", "--criteria-reviewed", "0"},
-		{"task", "gate", "task-complete"},
 	} {
 		if out, errs, code := runForge(t, dir, args...); code != 0 {
 			t.Fatalf("%v: %s %s", args, out, errs)
 		}
 	}
 
-	// 不设豁免：无效的红记录让 task complete 被拒绝。
-	out, _, code := runForge(t, dir, "task", "complete")
+	// 完成门禁与 task complete 同口径：不设豁免时，无效的红记录在门禁这一步就应当被拦住，
+	// 不能等门禁通过、走到最后一条命令才发现（见 task_gate.go 中验收前置的同一约定）。
+	out, _, code := runForge(t, dir, "task", "gate", "task-complete")
 	if code == 0 {
-		t.Fatalf("带着无效红记录时 task complete 应被拒，却通过了: %s", out)
+		t.Fatalf("带着无效红记录时完成门禁应被拒，却通过了: %s", out)
 	}
 	if !strings.Contains(out, "先失败证明无效") {
-		t.Fatalf("拒绝理由应是「先失败证明无效」: %s", out)
+		t.Fatalf("完成门禁的拒绝理由应是「先失败证明无效」: %s", out)
 	}
 
-	// 不设豁免时，交付单就应当把这条记录标出来，不必等到 task complete 才发现。
+	// 门禁只检查、不写审计记录：被拦住的时候反复运行它，不应留下任何豁免记录。
+	if n := len(redFirstEscapeEntries(t, dir, "feat/stale-red")); n != 0 {
+		t.Fatalf("未设豁免时不应有豁免的审计记录, got %d", n)
+	}
+
+	// 不设豁免时，交付单就应当把这条记录标出来，不必等到门禁或 task complete 才发现。
 	report, _, _ := runForge(t, dir, "task", "report", "--ref", "feat/stale-red")
 	if line := redFirstReportLine(t, report); !strings.Contains(line, "1 条没有跑到测试") || !strings.Contains(line, "按现行规则无效") {
 		t.Fatalf("不设豁免时交付单应标出无效的红记录: %s", line)
@@ -804,11 +822,11 @@ func TestTaskOverride_RedFirst(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("不带理由的豁免应被拒绝，却通过了: %s", out)
 	}
-	if _, _, code := runForge(t, dir, "task", "complete"); code == 0 {
-		t.Fatal("豁免没有生效：task complete 不应通过")
+	if _, _, code := runForge(t, dir, "task", "gate", "task-complete"); code == 0 {
+		t.Fatal("豁免没有生效：完成门禁不应通过")
 	}
 
-	// 豁免带理由：task complete 通过。
+	// 豁免带理由：完成门禁通过。
 	if out, _, code := runForge(t, dir, "task", "override", "--ref", "feat/stale-red",
 		"--red-first", "disable", "--reason", "任务在规则收紧之前开工，红记录已无法重新登记"); code != 0 {
 		t.Fatalf("带理由的豁免应成功: %s", out)
@@ -818,12 +836,34 @@ func TestTaskOverride_RedFirst(t *testing.T) {
 	if line := redFirstReportLine(t, report); !strings.Contains(line, "已豁免") || !strings.Contains(line, "不算有效的先失败证明") || !strings.Contains(line, "任务在规则收紧之前开工") {
 		t.Fatalf("设置豁免后交付单应写明已豁免及理由: %s", line)
 	}
+	// 门禁可以反复运行：设了豁免之后每次都通过，但同样不写审计记录。
+	for i := 0; i < 3; i++ {
+		if out, _, code := runForge(t, dir, "task", "gate", "task-complete"); code != 0 {
+			t.Fatalf("设置豁免后完成门禁应通过: %s", out)
+		}
+	}
+	if n := len(redFirstEscapeEntries(t, dir, "feat/stale-red")); n != 0 {
+		t.Fatalf("反复运行门禁不应写豁免的审计记录, got %d", n)
+	}
 	if out, _, code := runForge(t, dir, "task", "complete"); code != 0 {
 		t.Fatalf("设置豁免后 task complete 应通过: %s", out)
 	}
 
-	// 豁免是有代价的：使用后留一条审计记录，写明被豁免的命令和理由。
-	entries, err := checklog.LoadForTask(dir, "feat/stale-red")
+	// 豁免是有代价的：使用后留一条审计记录，写明被豁免的命令和理由。门禁反复运行过，
+	// 所以这条记录只能来自 task complete——恰好一条。
+	escapes := redFirstEscapeEntries(t, dir, "feat/stale-red")
+	if len(escapes) != 1 {
+		t.Fatalf("应恰好有一条先失败证明豁免的审计记录, got %d", len(escapes))
+	}
+	if d := escapes[0].Detail; !strings.Contains(d, "test -f missing.txt") || !strings.Contains(d, "任务在规则收紧之前开工") {
+		t.Fatalf("审计记录应写明被豁免的命令和理由, got %q", d)
+	}
+}
+
+// redFirstEscapeEntries 返回任务留下的、关于先失败证明豁免的审计记录。
+func redFirstEscapeEntries(t *testing.T, dir, ref string) []*checklog.Entry {
+	t.Helper()
+	entries, err := checklog.LoadForTask(dir, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,12 +873,7 @@ func TestTaskOverride_RedFirst(t *testing.T) {
 			escapes = append(escapes, &entries[i])
 		}
 	}
-	if len(escapes) != 1 {
-		t.Fatalf("应恰好有一条先失败证明豁免的审计记录, got %d", len(escapes))
-	}
-	if d := escapes[0].Detail; !strings.Contains(d, "test -f missing.txt") || !strings.Contains(d, "任务在规则收紧之前开工") {
-		t.Fatalf("审计记录应写明被豁免的命令和理由, got %q", d)
-	}
+	return escapes
 }
 
 // redFirstReportLine 取出交付单里「先失败证明」那一行。
@@ -889,17 +924,21 @@ func TestTaskOverride_RedFirstDoesNotCoverOtherRejections(t *testing.T) {
 		{"task", "verify-acceptance"},
 		{"task", "override", "--ref", "feat/never-green", "--red-first", "disable", "--reason", "任何理由都不应放行其他拒绝"},
 		{"review", "pass", "--ref", "feat/never-green", "--reviewer", "rev-never", "--score", "80", "--criteria-reviewed", "0"},
-		{"task", "gate", "task-complete"},
 	} {
 		if out, errs, code := runForge(t, dir, args...); code != 0 {
 			t.Fatalf("%v: %s %s", args, out, errs)
 		}
 	}
-	out, _, code := runForge(t, dir, "task", "complete")
+	// 设置了豁免，完成门禁仍然拒绝，理由是「没有转绿」而不是「没有跑到测试」：
+	// 豁免放行的只是后者。
+	out, _, code := runForge(t, dir, "task", "gate", "task-complete")
 	if code == 0 {
-		t.Fatalf("红记录没有转绿时，设置了豁免也不应完成，却通过了: %s", out)
+		t.Fatalf("红记录没有转绿时，设置了豁免也不应通过完成门禁，却通过了: %s", out)
 	}
 	if !strings.Contains(out, "未闭合") {
-		t.Fatalf("拒绝理由应是「未闭合」: %s", out)
+		t.Fatalf("完成门禁的拒绝理由应是「未闭合」: %s", out)
+	}
+	if n := len(redFirstEscapeEntries(t, dir, "feat/never-green")); n != 0 {
+		t.Fatalf("没有被豁免的记录，不应有豁免的审计记录, got %d", n)
 	}
 }

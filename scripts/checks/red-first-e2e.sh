@@ -110,10 +110,12 @@ fi
 
 git checkout -q master
 
-# 负例（review-rfe-1 P1-b）：红判据一直没转绿 → task complete 必须被拒。
+# 负例（review-rfe-1 P1-b）：红判据一直没转绿 → 任务不能完成。
 # 没有这一条，一个「complete 根本不检查红先绿」的二进制也能让整卷验收全绿。
-# 红记录是一条永远不通过的测试；验收判据是另一条能通过的命令，这样能走到 task complete，
+# 红记录是一条永远不通过的测试；验收判据是另一条能通过的命令，这样能走到完成门禁，
 # 检验的才是「红记录没有转绿」这一条。
+# 完成门禁与 task complete 同口径：门禁这一步就拒绝，理由是「未闭合」；门禁没过，
+# task complete 也拒绝。
 printf 'module example.com/e2e\n\ngo 1.21\n' > go.mod
 printf 'package e2e\n\nimport "testing"\n\nfunc TestNeverGreen(t *testing.T) { t.Fatal("red on purpose") }\n' > never_test.go
 git add -A
@@ -127,15 +129,18 @@ git commit -qm "feat: more"
 "$BIN" task gate task-implement >/dev/null
 "$BIN" task verify-acceptance >/dev/null
 "$BIN" review pass --ref feat/red-unclosed --reviewer e2e-reviewer2 --score 80 --criteria-reviewed 1 >/dev/null
-"$BIN" task gate task-complete >/dev/null
-if out=$("$BIN" task complete 2>&1); then
-  echo "red-first-e2e: 红判据未转绿时 task complete 应被拒绝，却通过了：$out" >&2
+if out=$("$BIN" task gate task-complete 2>&1); then
+  echo "red-first-e2e: 红判据未转绿时完成门禁应被拒绝，却通过了：$out" >&2
   exit 1
 fi
 case "$out" in
   *未闭合*) : ;;
-  *) echo "red-first-e2e: complete 的拒绝理由不对：$out" >&2; exit 1 ;;
+  *) echo "red-first-e2e: 完成门禁的拒绝理由不对：$out" >&2; exit 1 ;;
 esac
+if out=$("$BIN" task complete 2>&1); then
+  echo "red-first-e2e: 红判据未转绿时 task complete 应被拒绝，却通过了：$out" >&2
+  exit 1
+fi
 
 report=$("$BIN" task report --ref feat/red 2>&1)
 case "$report" in
