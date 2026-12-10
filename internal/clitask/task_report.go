@@ -446,6 +446,10 @@ func renderTaskReport(rep *taskReportJSON) string {
 		fmt.Fprintf(&b, "判据 %d（通过 %d）· 红先绿 %d/%d · 评审 %d 轮",
 			rep.Evidence.Criteria, rep.Evidence.CriteriaPassed,
 			rep.Evidence.RedFirstClosed, rep.Evidence.RedFirstTrials, rep.Evidence.ReviewRounds)
+		if rep.Evidence.RedFirstExcused > 0 {
+			// 被豁免的红记录不计入上面的红先绿计数；不写出来，读的人会以为它们不存在。
+			fmt.Fprintf(&b, "（另有 %d 条红记录没有跑到测试、已豁免，不计入红先绿）", rep.Evidence.RedFirstExcused)
+		}
 		if rep.Evidence.ReviewScore != nil {
 			fmt.Fprintf(&b, "（score %d）", *rep.Evidence.ReviewScore)
 		}
