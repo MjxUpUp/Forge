@@ -52,7 +52,8 @@ var compatReportCmd = &cobra.Command{
 	Short: "对比基线快照与当前实算：破坏性变更 exit 2（cargo-semver-checks 契约）",
 	Long: `forge compat report 加载 git show <base>:compat.snapshot.json 与当前实算对比：
 命令的参数按集合比较：只新增参数 → 变更、非破坏性；删除参数（改名即删除加新增）→ 破坏性（exit 2）；
-其余面（命令本身/检查/逃生舱/载荷/schema）的 removed/changed → 破坏性（exit 2）；
+删除命令、检查名、逃生舱、载荷或 schema 的字段 → 破坏性（exit 2）；
+载荷（SKILL.md）的内容变化 → 变更、非破坏性；
 added → 提示同步 README/承诺表；blockings 增加 → 提示按文案契约附预告版本。
 
 退出码：0=无破坏性变更；2=有破坏性变更（BLOCKED 契约）；1=工具故障
