@@ -222,22 +222,38 @@ type Change struct {
 // commands/checks/escapes/payload/schemas 的 removed|changed → Breaking；
 // added → 非 Breaking（但输出提示同步 README/承诺表）；blockings 增加非 Breaking
 // （新 BLOCKED 位点按文案契约需附预告版本——warn 级提示）。
+//
+// 命令的参数是上述规则的一个例外，按参数集合细分：承诺表对命令面是「只增不删不改名」，
+// 所以只新增参数不是 Breaking；删除了参数才是（不论是否同时新增）。
 func Diff(base, cur *Snapshot) []Change {
 	var out []Change
-	// commands
-	baseCmd := map[string]string{} // path → flags 签名
+	// commands：参数按集合比较。
+	baseCmd := map[string][]string{} // path → flags
 	for _, c := range base.Commands {
-		baseCmd[c.Path] = strings.Join(c.Flags, ",")
+		baseCmd[c.Path] = c.Flags
 	}
-	curCmd := map[string]string{}
+	curCmd := map[string][]string{}
 	for _, c := range cur.Commands {
-		curCmd[c.Path] = strings.Join(c.Flags, ",")
+		curCmd[c.Path] = c.Flags
 	}
-	for p, sig := range baseCmd {
-		if cs, ok := curCmd[p]; !ok {
+	for p, baseFlags := range baseCmd {
+		curFlags, ok := curCmd[p]
+		if !ok {
 			out = append(out, Change{Surface: "commands", Kind: "removed", Item: p, Breaking: true})
-		} else if cs != sig {
-			out = append(out, Change{Surface: "commands", Kind: "changed", Item: p + "（flags 变更）", Breaking: true})
+			continue
+		}
+		added, removed := flagSetDiff(baseFlags, curFlags)
+		switch {
+		case len(removed) > 0:
+			// 删除了参数：用到它的脚本和习惯会失效。同时新增了参数也一并列出。
+			item := p + "（flags 变更：删除 " + strings.Join(removed, ", ")
+			if len(added) > 0 {
+				item += "，新增 " + strings.Join(added, ", ")
+			}
+			out = append(out, Change{Surface: "commands", Kind: "changed", Item: item + "）", Breaking: true})
+		case len(added) > 0:
+			// 只新增参数：已有的用法都不受影响（承诺表：命令面只增不删不改名）。
+			out = append(out, Change{Surface: "commands", Kind: "changed", Item: p + "（flags 变更：新增 " + strings.Join(added, ", ") + "）"})
 		}
 	}
 	for p := range curCmd {
@@ -412,6 +428,32 @@ func Diff(base, cur *Snapshot) []Change {
 		return out[i].Item < out[j].Item
 	})
 	return out
+}
+
+// flagSetDiff 按集合比较一条命令的新旧参数列表，返回新增的和被删除的参数名（各自排序，
+// 结果与参数在列表里的顺序无关）。
+func flagSetDiff(base, cur []string) (added, removed []string) {
+	has := func(list []string, want string) bool {
+		for _, s := range list {
+			if s == want {
+				return true
+			}
+		}
+		return false
+	}
+	for _, f := range base {
+		if !has(cur, f) {
+			removed = append(removed, f)
+		}
+	}
+	for _, f := range cur {
+		if !has(base, f) {
+			added = append(added, f)
+		}
+	}
+	sort.Strings(removed)
+	sort.Strings(added)
+	return added, removed
 }
 
 // BreakingCount 数破坏性变更数。

@@ -12,9 +12,15 @@ import (
 )
 
 // TestDiff_BreakingRules 判级规则表：removed/changed → Breaking；added → 非。
+//
+// 命令的参数是一个例外，按参数集合细分：只新增参数不是 Breaking（承诺表对命令面是
+// 「只增不删不改名」）；删除了参数才是。这里两种情况各放一条命令。
 func TestDiff_BreakingRules(t *testing.T) {
 	base := &Snapshot{
-		Commands:  []CommandSurface{{Path: "forge old", Flags: []string{"a"}}},
+		Commands: []CommandSurface{
+			{Path: "forge old", Flags: []string{"a"}},
+			{Path: "forge trimmed", Flags: []string{"a", "b"}},
+		},
 		Checks:    []string{"a", "b"},
 		Escapes:   []string{"FORGE_X"},
 		Payload:   []PayloadItem{{Tree: "canonical", Name: "s1", Hash: "h1"}},
@@ -23,27 +29,37 @@ func TestDiff_BreakingRules(t *testing.T) {
 	}
 	cur := &Snapshot{
 		Commands: []CommandSurface{
-			{Path: "forge old", Flags: []string{"a", "b"}}, // flag 变更 → changed+Breaking
-			{Path: "forge new"},                            // added 非 Breaking
+			{Path: "forge old", Flags: []string{"a", "b"}},     // 只新增 flag → changed 非 Breaking
+			{Path: "forge trimmed", Flags: []string{"a", "c"}}, // 删除 b（同时新增 c）→ changed+Breaking
+			{Path: "forge new"}, // added 非 Breaking
 		},
-		Checks:    []string{"b", "c"},                                         // a 删→Breaking；c 增→非
-		Escapes:   []string{"FORGE_X2"},                                       // X 删→Breaking
-		Payload:   []PayloadItem{{Tree: "canonical", Name: "s1", Hash: "h2"}}, // hash 变→changed 非破坏（内容变更走 skill-decisions 门禁）
-		Schemas:   map[string][]string{"Entry": {"check", "extra"}},           // detail 删→Breaking；extra 增→非
-		Blockings: []BlockingSite{{File: "internal/x.go", Count: 3}},          // 增→非破坏（文案契约提示）
+		Checks:    []string{"b", "c"},
+		Escapes:   []string{"FORGE_X2"},
+		Payload:   []PayloadItem{{Tree: "canonical", Name: "s1", Hash: "h2"}},
+		Schemas:   map[string][]string{"Entry": {"check", "extra"}},
+		Blockings: []BlockingSite{{File: "internal/x.go", Count: 3}},
 	}
 	changes := Diff(base, cur)
 	byItem := map[string]Change{}
 	for _, c := range changes {
 		byItem[c.Surface+"/"+c.Item] = c
 	}
-	// 破坏面逐项断言（四个 removed/changed 形态）。
-	for _, w := range []string{"commands|forge old（flags 变更）", "checks|a", "escapes|FORGE_X", "schemas|Entry.detail"} {
+	// 破坏面逐项断言：删除参数、删除检查名、删除逃生舱、删除结构字段。
+	for _, w := range []string{
+		"commands|forge trimmed（flags 变更：删除 b，新增 c）",
+		"checks|a",
+		"escapes|FORGE_X",
+		"schemas|Entry.detail",
+	} {
 		parts := strings.SplitN(w, "|", 2)
 		c, ok := byItem[parts[0]+"/"+parts[1]]
 		if !ok || !c.Breaking {
 			t.Fatalf("缺破坏性变更 %s: %+v", w, byItem)
 		}
+	}
+	// 只新增参数：是变更，但不是破坏性的，并且写明新增了哪个参数。
+	if c, ok := byItem["commands/forge old（flags 变更：新增 b）"]; !ok || c.Breaking {
+		t.Fatalf("只新增参数应判为非破坏性变更: %+v", byItem)
 	}
 	gotBreaking := 0
 	for _, c := range changes {
@@ -208,5 +224,53 @@ func TestAllCheckNamesSorted(t *testing.T) {
 		if strings.Contains(n, " ") {
 			t.Fatalf("CheckName 含空格: %q", n)
 		}
+	}
+}
+
+// TestDiff_FlagChangesDistinguishAddedFromRemoved 钉住命令参数变化的判级：兼容性承诺
+// （docs/design/compat-commitments.md）对命令面是「只增不删不改名」，删除或改名须走预告
+// 流程。所以只新增参数不是破坏性变更；删除参数才是。
+//
+// 此前 Diff 把一条命令的全部参数名拼成一个字符串比较，只要不同就判为破坏性，
+// 新增一个参数和删除一个参数的结果相同。
+func TestDiff_FlagChangesDistinguishAddedFromRemoved(t *testing.T) {
+	cases := []struct {
+		name        string
+		base, cur   []string
+		kind        string
+		breaking    bool
+		wantMention string
+	}{
+		{"只新增参数", []string{"a"}, []string{"a", "b"}, "changed", false, "b"},
+		{"只删除参数", []string{"a", "b"}, []string{"a"}, "changed", true, "b"},
+		{"既新增又删除", []string{"a", "b"}, []string{"a", "c"}, "changed", true, "b"},
+		{"参数集合相同", []string{"a", "b"}, []string{"b", "a"}, "", false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			changes := Diff(
+				&Snapshot{Commands: []CommandSurface{{Path: "forge x", Flags: c.base}}},
+				&Snapshot{Commands: []CommandSurface{{Path: "forge x", Flags: c.cur}}},
+			)
+			if c.kind == "" {
+				if len(changes) != 0 {
+					t.Fatalf("参数集合没有变化时不应产生变更项, got %+v", changes)
+				}
+				return
+			}
+			if len(changes) != 1 {
+				t.Fatalf("应恰好产生一项变更, got %+v", changes)
+			}
+			got := changes[0]
+			if got.Surface != "commands" || got.Kind != c.kind {
+				t.Fatalf("应为 commands/%s, got %s/%s", c.kind, got.Surface, got.Kind)
+			}
+			if got.Breaking != c.breaking {
+				t.Fatalf("破坏性应为 %v, got %v（%s）", c.breaking, got.Breaking, got.Item)
+			}
+			if !strings.Contains(got.Item, c.wantMention) {
+				t.Fatalf("变更项应写明涉及的参数 %q, got %q", c.wantMention, got.Item)
+			}
+		})
 	}
 }
