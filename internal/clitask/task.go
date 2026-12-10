@@ -810,7 +810,9 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			}
 			state.RedAttempts = append(state.RedAttempts, tasktypes.RedAttempt{
 				Run: run, Exit: code, Output: truncatePreflightOutput(out),
-				Head: state.HeadCommit, At: now, NoTestRan: noTest,
+				Head: state.HeadCommit, At: now,
+				// 命令失败时已经在完整输出上判断过，记下这一点：完成时据此不再重新判断。
+				NoTestRan: noTest, TestRanJudged: code != 0,
 			})
 			if code == 0 && !allowGreen {
 				return fmt.Errorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)

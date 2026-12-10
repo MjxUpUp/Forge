@@ -356,8 +356,8 @@ func TestRedAttempts_RedMustReachTheTest(t *testing.T) {
 			HeadCommit: head,
 			RedAttempts: []tasktypes.RedAttempt{{
 				Run: run, Exit: 1, Head: head, Output: truncatePreflightOutput(output),
-				NoTestRan: redNeverReachedTestOnFullOutput(output),
-				At:        time.Now().UTC().Format(time.RFC3339),
+				NoTestRan: redNeverReachedTestOnFullOutput(output), TestRanJudged: true,
+				At: time.Now().UTC().Format(time.RFC3339),
 			}},
 		}
 	}
@@ -530,8 +530,9 @@ func TestRedAttempts_NoTestRanField(t *testing.T) {
 
 	t.Run("字段说没跑到测试：已保存的输出看不出特征也拒绝", func(t *testing.T) {
 		err := CheckRedFirst(dir, state(tasktypes.RedAttempt{
-			Output:    "Warning: MODULE_TYPELESS_PACKAGE_JSON. Module type of file:///repo/src/bad.test.js is not specified and it do",
-			NoTestRan: "Node 加载测试时找不到需要的模块，没有运行任何测试",
+			Output:        "Warning: MODULE_TYPELESS_PACKAGE_JSON. Module type of file:///repo/src/bad.test.js is not specified and it do",
+			NoTestRan:     "Node 加载测试时找不到需要的模块，没有运行任何测试",
+			TestRanJudged: true,
 		}))
 		if err == nil || !strings.Contains(err.Error(), "没有跑到测试") {
 			t.Fatalf("NoTestRan 非空时必须拒绝, got %v", err)
@@ -941,4 +942,215 @@ func TestTaskOverride_RedFirstDoesNotCoverOtherRejections(t *testing.T) {
 	if n := len(redFirstEscapeEntries(t, dir, "feat/never-green")); n != 0 {
 		t.Fatalf("没有被豁免的记录，不应有豁免的审计记录, got %d", n)
 	}
+}
+
+// TestTaskOverride_ExcusedRecordStillMustTurnGreen 钉住豁免放行的范围：它只跳过「红记录没有
+// 跑到测试」这一项判断，后面的检查照常进行。
+//
+// 独立评审找到了一个漏洞（用真实流程复现）：一条红记录在开工时按完整输出判定为「跑到了
+// 测试」，所以 NoTestRan 为空；但保存下来的输出只留前 300 字节，前部恰好有一句加载失败
+// 的报错。完成时如果退回去看保存的输出，就会把它误判成「没有跑到测试」，再被豁免整条
+// 放行——连「后来必须通过」也跳过了。同时运行多个测试文件时，这种输出是可能出现的。
+func TestTaskOverride_ExcusedRecordStillMustTurnGreen(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	run := "go test ./... -run TestNew"
+	// 完整输出：加载失败的报错在前部，真正的断言失败在后面（用 Node 的 AssertionError
+	// 作断言失败的标记，完整输出的判定以它为依据）。开工时的判定看完整输出，因为
+	// 有断言失败，所以判定为「跑到了测试」，NoTestRan 为空。
+	full := "FAIL\tsome/pkg [setup failed]\n" + strings.Repeat("x", 400) + "\nAssertionError [ERR_ASSERTION]: expected values to be equal\n" + strings.Repeat("y", 80) + "\nFAIL\n"
+	if why := redNeverReachedTestOnFullOutput(full); why != "" {
+		t.Fatalf("测试样例的前提不成立：按完整输出应判定为跑到了测试, got %q", why)
+	}
+	// 保存下来的输出只有前 300 字节，看不到后面那句断言失败。
+	saved := truncatePreflightOutput(full)
+	if strings.Contains(saved, "AssertionError") {
+		t.Fatalf("测试样例的前提不成立：保存的输出不应含有断言失败的标记")
+	}
+	record := tasktypes.RedAttempt{
+		Run: run, Exit: 1, Head: head, Output: saved, NoTestRan: "",
+		At: time.Now().UTC().Format(time.RFC3339),
+	}
+	state := func(r tasktypes.RedAttempt) *tasktypes.TaskState {
+		return &tasktypes.TaskState{
+			TaskRef:     "feat/x",
+			HeadCommit:  head,
+			RedAttempts: []tasktypes.RedAttempt{r},
+			// 任务设置了带理由的豁免。
+			Overrides: tasktypes.TaskOverrides{RedFirst: "disable", RedFirstReason: "任务在规则收紧之前开工"},
+		}
+	}
+
+	// 新记录：登记时已经按完整输出判断过（TestRanJudged 为 true，NoTestRan 为空）。
+	// 完成时不重新判断，所以这条记录不会被视为「没有跑到测试」，豁免对它不适用；
+	// 它后来一直没有通过，必须以「未闭合」拒绝。
+	fresh := record
+	fresh.TestRanJudged = true
+	if err := CheckRedFirst(dir, state(fresh)); err == nil || !strings.Contains(err.Error(), "未闭合") {
+		t.Fatalf("新记录：跑到了测试但后来没有通过，豁免不适用，必须以「未闭合」拒绝, got %v", err)
+	}
+}
+
+// TestTaskOverride_RealRecordThatRanTestIsNotExcused 与上一条测试相同，但红记录由真实的
+// task start 登记，而不是手工构造：独立评审就是这样复现了漏洞。命令的输出分三段——
+// 前部是加载失败的报错，中间是足够长的填充，最后是断言失败。登记时按完整输出判定为
+// 「跑到了测试」；保存下来的输出只留前 300 字节，看不到最后那句断言失败。
+// 这条记录后来一直没有通过，所以即使任务设置了带理由的豁免，任务也不能完成。
+func TestTaskOverride_RealRecordThatRanTestIsNotExcused(t *testing.T) {
+	t.Setenv(`FORGE_DATA_HOME`, t.TempDir())
+	t.Setenv(`HOME`, t.TempDir())
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	if out, errs, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("change init: %s %s", out, errs)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "init")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 参数里不能有空格：用 ~ 代替，辅助进程输出时还原。
+	redCmd := self + " -test.run=^redHelperTarget$ -- " +
+		"FAIL~pkg/x~[setup~failed] " + strings.Repeat("x", 400) + " AssertionError~[ERR_ASSERTION]:~values~differ"
+	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/ran-but-never-green", "--branch",
+		"--accept", "true ::", "--accept-red", redCmd); code != 0 {
+		t.Fatalf("task start: %s %s", out, errs)
+	}
+
+	// 登记下来的记录：按完整输出判定为「跑到了测试」，并且带着「登记时已判断」的标记。
+	state, err := taskpipeline.LoadTaskState(dir, "feat/ran-but-never-green")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.RedAttempts) != 1 {
+		t.Fatalf("want 1 red attempt, got %d", len(state.RedAttempts))
+	}
+	got := state.RedAttempts[0]
+	if !got.TestRanJudged || got.NoTestRan != "" {
+		t.Fatalf("这条记录应当在登记时被判定为跑到了测试, judged=%v no_test_ran=%q", got.TestRanJudged, got.NoTestRan)
+	}
+	if strings.Contains(got.Output, "AssertionError") {
+		t.Fatalf("测试样例的前提不成立：保存的输出不应含有断言失败的标记, got %q", got.Output)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte("done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "feat: work")
+	for _, args := range [][]string{
+		{"task", "gate", "task-implement"},
+		{"task", "verify-acceptance"},
+		{"task", "override", "--ref", "feat/ran-but-never-green", "--red-first", "disable", "--reason", "任何理由都不应放行这条记录"},
+		{"review", "pass", "--ref", "feat/ran-but-never-green", "--reviewer", "rev-ran", "--score", "80", "--criteria-reviewed", "0"},
+	} {
+		if out, errs, code := runForge(t, dir, args...); code != 0 {
+			t.Fatalf("%v: %s %s", args, out, errs)
+		}
+	}
+	out, _, code := runForge(t, dir, "task", "gate", "task-complete")
+	if code == 0 {
+		t.Fatalf("红记录跑到了测试但后来没有通过，设置豁免后完成门禁也不应通过，却通过了: %s", out)
+	}
+	if !strings.Contains(out, "未闭合") {
+		t.Fatalf("完成门禁的拒绝理由应是「未闭合」: %s", out)
+	}
+}
+
+// TestTaskOverride_ExcusedRecordStillChecksHistory 钉住豁免放行的范围：被豁免的红记录仍然
+// 要通过「红记录的提交在当前历史里」和「红记录绑定开工时刻」这两项检查。豁免只说明
+// 「这条记录没有跑到测试可以接受」，不能说明「这条记录的来历可以不问」。
+func TestTaskOverride_ExcusedRecordStillChecksHistory(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@t.com")
+	runGit(t, dir, "config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "initial")
+	head := redFirstHead(t, dir)
+
+	// 一条没有跑到测试、任务已为它设置豁免的红记录。
+	excused := tasktypes.RedAttempt{
+		Run: "test -f missing.txt", Exit: 1, Head: head,
+		Output: "Could not find 'missing.txt'", NoTestRan: "Node 找不到测试文件", TestRanJudged: true,
+		At: time.Now().UTC().Format(time.RFC3339),
+	}
+	state := func(r tasktypes.RedAttempt) *tasktypes.TaskState {
+		return &tasktypes.TaskState{
+			TaskRef:     "feat/x",
+			HeadCommit:  head,
+			RedAttempts: []tasktypes.RedAttempt{r},
+			Overrides:   tasktypes.TaskOverrides{RedFirst: "disable", RedFirstReason: "任务在规则收紧之前开工"},
+		}
+	}
+
+	// 来历正常：放行。
+	if err := CheckRedFirst(dir, state(excused)); err != nil {
+		t.Fatalf("来历正常的被豁免记录应放行, got %v", err)
+	}
+	// 红记录绑定的工作提交与任务开工时的不一致：仍然拒绝。
+	unbound := excused
+	unbound.Head = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	if err := CheckRedFirst(dir, state(unbound)); err == nil || !strings.Contains(err.Error(), "未绑定开工时刻") {
+		t.Fatalf("被豁免的记录仍须绑定开工时刻, got %v", err)
+	}
+	// 红记录的提交不在当前历史里：仍然拒绝。红记录绑定的提交与任务开工时的提交保持
+	// 一致（都指向那个不在当前历史里的提交），这样先触发的才是「历史归属」这一项，
+	// 而不是上面的「绑定开工时刻」。
+	orphan := redFirstCommitOnOrphanBranch(t, dir)
+	foreign := excused
+	foreign.Head = orphan
+	foreignState := state(foreign)
+	foreignState.HeadCommit = orphan
+	if err := CheckRedFirst(dir, foreignState); err == nil || !strings.Contains(err.Error(), "不在当前分支历史里") {
+		t.Fatalf("被豁免的记录的提交仍须在当前历史里, got %v", err)
+	}
+}
+
+// redFirstCommitOnOrphanBranch 在一个不属于当前历史的孤立分支上做一个提交，返回它的
+// 提交号。做完后切回原来的分支。
+func redFirstCommitOnOrphanBranch(t *testing.T, dir string) string {
+	t.Helper()
+	branch := strings.TrimSpace(gitOutput(t, dir, "branch", "--show-current"))
+	if branch == "" {
+		t.Fatal("cannot tell which branch is checked out")
+	}
+	runGit(t, dir, "checkout", "-q", "--orphan", "orphan-probe")
+	if err := os.WriteFile(filepath.Join(dir, "orphan.txt"), []byte("orphan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-qm", "orphan")
+	sha := redFirstHead(t, dir)
+	runGit(t, dir, "checkout", "-q", branch)
+	return sha
+}
+
+// gitOutput 返回在 dir 下执行一条 git 命令的标准输出。
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
 }

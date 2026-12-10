@@ -16,16 +16,21 @@ import (
 // 无法跨包共享，两处注释互指防漂移）。
 
 func TestMain(m *testing.M) {
-	// 充当一条「被测命令」：TestTaskStart_JudgesRedOnFullOutput 把测试二进制本身
-	// 作为 --accept-red 的命令。forge 运行判据时不经过 shell（按空白切开后直接 exec），
-	// 所以内容用参数传递：-test.run=^redHelperTarget$ 加 -- <前缀> <最后一行>。参数里
-	// 不能有空格，所以用 ~ 代替，输出时还原。
-	// 辅助进程输出前缀和最后一行后以 1 退出。辅助进程不需要下面构建 forge 等
-	// 准备工作，所以这个判断放在最前面。
+	// 充当一条「被测命令」：若干测试把测试二进制本身作为 --accept-red 的命令。
+	// forge 运行判据时不经过 shell（按空白切开后直接 exec），所以内容用参数传递：
+	// -test.run=^redHelperTarget$ 加 -- <前缀> <最后一行> [<结尾>]。参数里不能有空格，
+	// 所以用 ~ 代替，输出时还原。<结尾> 可以省略。
+	// 辅助进程依次输出这几段后以 1 退出。辅助进程不需要下面构建 forge 等准备工作，
+	// 所以这个判断放在最前面。
 	for i, a := range os.Args {
-		if a == "-test.run=^redHelperTarget$" && i+3 < len(os.Args) {
-			// 参数依次是：-test.run=… -- <前缀> <最后一行>
-			redHelper(os.Args[i+2], os.Args[i+3])
+		if a == "-test.run=^redHelperTarget$" {
+			// 参数依次是：-test.run=… -- <前缀> <最后一行> [<结尾>]
+			if i+4 < len(os.Args) {
+				redHelper3(os.Args[i+2], os.Args[i+3], os.Args[i+4])
+			}
+			if i+3 < len(os.Args) {
+				redHelper(os.Args[i+2], os.Args[i+3])
+			}
 		}
 	}
 
@@ -73,6 +78,14 @@ var forgeExe string
 func redHelper(prefix, tail string) {
 	fmt.Print(strings.ReplaceAll(prefix, "~", " "))
 	fmt.Println(strings.ReplaceAll(tail, "~", " "))
+	os.Exit(1)
+}
+
+// redHelper3 是 redHelper 的三段形式：依次输出三段，每段各占一行，以 1 退出。
+func redHelper3(first, middle, last string) {
+	for _, s := range []string{first, middle, last} {
+		fmt.Println(strings.ReplaceAll(s, "~", " "))
+	}
 	os.Exit(1)
 }
 

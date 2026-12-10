@@ -889,9 +889,14 @@ type RedAttempt struct {
 	Head   string `json:"head,omitempty"`
 	At     string `json:"at,omitempty"`
 	// NoTestRan 非空表示这条命令失败了但没有跑到测试，值是原因（例如
-	// "Node 报 Could not find"）。它在截断前的完整输出上判定；Output 只保留前
-	// 300 字节，不足以做这个判断。空串表示跑到了测试，或是本字段出现之前登记的记录。
+	// "Node 找不到测试文件"）。它在截断前的完整输出上判定；Output 只保留前
+	// 300 字节，不足以做这个判断。
 	NoTestRan string `json:"no_test_ran,omitempty"`
+	// TestRanJudged 为 true 表示登记这条记录时已经按完整输出判断过「有没有跑到测试」，
+	// 结论记在 NoTestRan 里（空串即「跑到了测试」）。这样的记录在完成时不再重新判断：
+	// 重新判断只能看到截断后的输出，可能把一条跑到了测试的记录误判成没有跑到。
+	// 为 false 的是本字段出现之前登记的旧记录，只能退回看已保存的输出。
+	TestRanJudged bool `json:"test_ran_judged,omitempty"`
 }
 
 // ReviewRound records one `forge review pass` event (the reviewed snapshot +

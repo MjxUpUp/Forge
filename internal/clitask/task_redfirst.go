@@ -67,6 +67,8 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 		if run == "" {
 			continue
 		}
+		// excused 记录当前这条红记录是否被豁免。每条记录重新判断。
+		excused := false
 		if r.Exit == 0 {
 			if s.AllowGreen {
 				continue
@@ -77,13 +79,15 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
 		if why := redNeverReachedReason(r); why != "" {
-			// 任务设置了先失败证明的豁免：放行这一条记录。只放行「没有跑到测试」这一种
-			// 拒绝——下面关于提交时间、历史归属、是否转绿的检查照常进行。审计记录由
-			// CheckRedFirst 在调用这里之前写，这里不写：门禁会反复运行，不能每次都留记录。
-			if taskpipeline.RedFirstOverridden(s.Overrides) {
-				continue
+			if !taskpipeline.RedFirstOverridden(s.Overrides) {
+				return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 			}
-			return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
+			// 任务设置了先失败证明的豁免：这条记录「没有跑到测试」可以接受。豁免的只有
+			// 这一件事——下面关于提交时间和历史归属的检查照常进行，被豁免的记录同样要有
+			// 可信的来历。只有最后一项「后来必须通过」对它不适用：这条命令本来就不是测试，
+			// 要求它转绿没有意义。审计记录由 CheckRedFirst 在调用这里之前写，这里不写：
+			// 门禁会反复运行，不能每次都留记录。
+			excused = true
 		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
 			return fmt.Errorf("先失败证明可疑：%s 的提交早于任务开工时间（红快照是事后补拍的）——请在开工前登记红判据，或对回归修复用 --allow-green", older)
@@ -91,7 +95,7 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 		if r.Head != "" && head != "" && !isGitAncestor(root, r.Head, head) {
 			return fmt.Errorf("先失败证明缺失：%q 的红记录来自 %s，它不在当前分支历史里——红证据必须来自本任务开工时的同一历史", run, shortSHA(r.Head))
 		}
-		if !hasPassingGreen(s, run) {
+		if !excused && !hasPassingGreen(s, run) {
 			return fmt.Errorf("先失败证明未闭合：%q 开工时确实失败过，但同一 run 的绿判据现在没有通过记录（go test 判据会按 -v 归一化后比较）。确认红判据与绿判据是同一条命令，且绿判据已在 verify-acceptance 里通过", run)
 		}
 	}
@@ -201,13 +205,16 @@ func oldRedNeverReachedTest(output string) string {
 // 时返回空串。完成时的检查（CheckRedFirst）和交付单（task report）都用这一个函数，
 // 两处对同一条记录的判断因此不会不一致。
 func redNeverReachedReason(r tasktypes.RedAttempt) string {
-	// NoTestRan 由 task start 在截断前的完整输出上算出。本字段出现之前登记的红记录
-	// 没有它，只能退回看已保存的输出：那是截断到 300 字节、换行被换成空格之后的
-	// 文本，特征可能已被截掉，所以对旧记录只拦确定无疑的形态（见 oldRedNeverReachedTest）。
-	why := r.NoTestRan
-	if why == "" {
-		why = oldRedNeverReachedTest(r.Output)
+	if r.TestRanJudged {
+		// 登记时已经按完整输出判断过，结论就是 NoTestRan（空串即「跑到了测试」）。
+		// 不在这里重新判断：能看到的只有截断后的输出，一条跑到了测试的记录可能因为
+		// 前部恰好有加载失败的报错而被误判。
+		return r.NoTestRan
 	}
+	// 走到这里的是 TestRanJudged 出现之前登记的旧记录，只能退回看已保存的输出：
+	// 那是截断到 300 字节、换行被换成空格之后的文本，特征可能已被截掉，所以对旧记录
+	// 只拦确定无疑的形态（见 oldRedNeverReachedTest）。
+	why := oldRedNeverReachedTest(r.Output)
 	if why == "" && redNeverStarted(r) {
 		why = reasonNotFinished
 	}
