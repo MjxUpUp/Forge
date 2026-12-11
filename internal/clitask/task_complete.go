@@ -211,12 +211,14 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 		fmt.Fprintf(os.Stderr, "Warning: failed to save evidence: %v\n", err)
 	}
 	state.Evidence = ev
-	completed := fmt.Sprintf("Task %s completed! 判据 %d 条（通过 %d）· 红先绿 %d/%d 条 · 评审 %d 轮",
-		state.TaskRef, ev.Criteria, ev.CriteriaPassed, ev.RedFirstClosed, ev.RedFirstTrials, ev.ReviewRounds)
+	completed := fmt.Sprintf("Task %s completed! 判据 %d 条（通过 %d）· 红先绿 %d/%d 条",
+		state.TaskRef, ev.Criteria, ev.CriteriaPassed, ev.RedFirstClosed, ev.RedFirstTrials)
 	if ev.RedFirstExcused > 0 {
-		// 被豁免的红记录不计入前面的红先绿计数，这里写明，读的人才知道它们的存在。
+		// 被豁免的红记录不计入前面的红先绿计数。紧跟在那个数字后面写：不写出来，
+		// 读的人会以为它们不存在；离得太远，读的人不知道它在说哪个数字。
 		completed += fmt.Sprintf("（另有 %d 条红记录没有跑到测试、已豁免，不计入红先绿）", ev.RedFirstExcused)
 	}
+	completed += fmt.Sprintf(" · 评审 %d 轮", ev.ReviewRounds)
 	if ev.ReviewScore != nil {
 		completed += fmt.Sprintf("（score %d）", *ev.ReviewScore)
 	}

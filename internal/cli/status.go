@@ -163,8 +163,14 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		if hs.BlindSpotRate >= 0.5 {
 			fmt.Println(`  ⚠ 系统性盲区：过半完成声明缺 deterministic 证据——project 级该查验证为何没真跑`)
 		}
-		if hs.RedFirstTrials > 0 {
-			fmt.Printf(`  先失败证明: %d/%d 已转绿（完整分布见 forge status --json）`+"\n", hs.RedFirstClosed, hs.RedFirstTrials)
+		// 只要有先失败记录就显示这一行，包括全部被豁免的情况（此时尝试数为 0）：
+		// 不显示的话，读的人不知道这个项目有被豁免的记录。
+		if hs.RedFirstTrials > 0 || hs.RedFirstExcused > 0 {
+			fmt.Printf(`  先失败证明: %d/%d 已转绿`, hs.RedFirstClosed, hs.RedFirstTrials)
+			if hs.RedFirstExcused > 0 {
+				fmt.Printf("（另有 %d 条红记录没有跑到测试、已豁免，不计入）", hs.RedFirstExcused)
+			}
+			fmt.Println("（完整分布见 forge status --json）")
 		}
 	}
 

@@ -504,7 +504,7 @@ func TestRedNeverReachedTest_UsesFullOutputBeforeTruncating(t *testing.T) {
 }
 
 // TestRedAttempts_NoTestRanField 钉住两件事：CheckRedFirst 以记录上的 NoTestRan 字段为准，
-// 不受已保存输出被截断的影响；没有这个字段的旧记录走 oldRedNeverReachedTest。
+// 不受已保存输出被截断的影响；没有这个字段的旧记录走 taskpipeline.OldRedNeverReachedTest。
 func TestRedAttempts_NoTestRanField(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init")
@@ -715,7 +715,7 @@ func TestRedNeverReachedTest_MixedRunIsNotRejected(t *testing.T) {
 // TestRedAttempts_EmptyOutputNeverReachedTest 钉住「命令失败了但什么都没有输出」这一类
 // 红记录。样例取自 JustForMe 的真实记录——用 grep -q 证明「某个名字当时不在文件里」。
 // 写代码之前这个条件天然成立，它没有断言任何行为，证明不了新行为先失败过。依据是
-// 常见测试工具在断言失败时都会打印失败信息（见 redPrintedNothing 的说明）。
+// 常见测试工具在断言失败时都会打印失败信息（见 taskpipeline.RedPrintedNothing 的说明）。
 func TestRedAttempts_EmptyOutputNeverReachedTest(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init")

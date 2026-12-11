@@ -24,14 +24,14 @@ const (
 	ReasonNoOutput    = "命令失败了，但没有输出任何内容。断言失败的测试都会打印失败信息，所以这条命令不是一条测试（例如用 grep -q 或 test -f 检查某个东西当时不存在：这只说明写代码之前它不在，没有断言任何行为）"
 )
 
-// redNeverStarted 报告一条红记录是否因为命令没有跑完而失败。task start 在命令超时、
+// RedNeverStarted 报告一条红记录是否因为命令没有跑完而失败。task start 在命令超时、
 // 命令不存在或没有执行权限时记退出码 -1。这些情况下没有任何测试结果，这条红记录
 // 同样证明不了新行为先失败过。
 func RedNeverStarted(r tasktypes.RedAttempt) bool {
 	return r.Exit == -1
 }
 
-// redPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。
+// RedPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。
 //
 // 依据是一项观察：常见测试工具在断言失败时都会打印失败信息（实测过 go test 的普通
 // 和 -json 两种输出，以及 node --test 的普通和精简报告；go test 不带 -v 时也有

@@ -85,12 +85,13 @@ type Summary struct {
 	NudgeActionable int `json:"nudge_actionable"`
 
 	// —— 事实计数（跨任务求和；没有均分/趋势/直方图）——
-	Criteria       int `json:"criteria"`         // 判据总数
-	CriteriaPassed int `json:"criteria_passed"`  // 判据通过数
-	RedFirstTrials int `json:"red_first_trials"` // 先失败证明登记数
-	RedFirstClosed int `json:"red_first_closed"` // 先失败证明已转绿数
-	ReviewRounds   int `json:"review_rounds"`    // 评审轮次累计
-	Escapes        int `json:"escapes"`          // 逃生舱累计
+	Criteria        int `json:"criteria"`          // 判据总数
+	CriteriaPassed  int `json:"criteria_passed"`   // 判据通过数
+	RedFirstTrials  int `json:"red_first_trials"`  // 有效的先失败证明的条数（被豁免的不计入）
+	RedFirstClosed  int `json:"red_first_closed"`  // 其中已转绿的条数
+	RedFirstExcused int `json:"red_first_excused"` // 被豁免的红记录数（没有跑到测试，不计入有效的先失败证明）
+	ReviewRounds    int `json:"review_rounds"`     // 评审轮次累计
+	Escapes         int `json:"escapes"`           // 逃生舱累计
 
 	Span Span `json:"span"`
 }
@@ -155,6 +156,7 @@ func SummarizeAt(cs []act.Conclusion, now time.Time) Summary {
 		s.CriteriaPassed += c.AcceptancePass
 		s.RedFirstTrials += c.RedFirstTrials
 		s.RedFirstClosed += c.RedFirstClosed
+		s.RedFirstExcused += c.RedFirstExcused
 		s.ReviewRounds += c.ReviewRounds
 		s.Escapes += c.Escapes
 	}
