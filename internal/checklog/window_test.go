@@ -10,7 +10,7 @@ import (
 // session-level latest-value reader keeps empty-SessionID rows only when they belong to the
 // task being scored, instead of unconditionally mixing them into any task.
 //
-// 证据窗口测试（docs/design/harness-fixes-a-g-2026-09.md E.4）：两个评分读取点各修一处——
+// 证据窗口测试（docs/design/harness-fixes-a-g-2026-09.md E.4）：两个结论读取点各修一处——
 // ① ForTask 增 until，结论证据链截断在封印时刻之后追加的行；② 会话级最新值读方对
 // SessionID 为空的条目改为按 TaskRef 归属保留，不再无条件混入任意任务。
 
@@ -47,7 +47,7 @@ func TestForTaskUntil_EvidenceNotInflatedByPostSealClaims(t *testing.T) {
 	seal := base.Add(56 * time.Minute)
 	// 封印前：3 条确定性 + 1 条自述 → ratio 0.75 Strong
 	for i := 0; i < 3; i++ {
-		writeEntry(t, dir, Entry{Check: CheckAutoCompile, Passed: true, Source: EvidenceDeterministic, TaskRef: "fix/x", SessionID: "s1", RecordedAt: base.Add(time.Duration(i+1) * time.Minute)})
+		writeEntry(t, dir, Entry{Check: CheckAutoCompile, Passed: true, Checked: true, Source: EvidenceDeterministic, TaskRef: "fix/x", SessionID: "s1", RecordedAt: base.Add(time.Duration(i+1) * time.Minute)})
 	}
 	writeEntry(t, dir, Entry{Check: CheckTaskVerify, Passed: true, Source: EvidenceAgentClaim, TaskRef: "fix/x", SessionID: "s1", RecordedAt: base.Add(10 * time.Minute)})
 	// 封印后两天：10 次重复 verify 自述（env-hermetic-registry 实录形态）

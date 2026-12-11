@@ -225,6 +225,15 @@ func BuildEvidenceChain(entries []Entry, taskRef string) EvidenceChain {
 		if src == "" {
 			src = SourceForCheck(e.Check)
 		}
+		// 未执行的检查不计入任何一桶。taskpipeline 的实现门禁不再运行内嵌的编译/断言
+		// 检查，但如实写下这两条 Checked=false 的记录——它们说的是「这项检查没有跑」，
+		// 与「agent 声称自己验证过」性质相反。计入声称会把一个验收实跑通过的任务判成
+		// 证据弱，并提示「核查声称的验证是否真发生过」。
+		// 只认这两个名字：Checked 是普通布尔值，磁盘上分不出「明确记为未执行」和
+		// 「旧数据没有这个字段」，范围放宽会漏掉历史上真跑过的记录。
+		if !e.Checked && (e.Check == CheckAutoCompile || e.Check == CheckAssertion) {
+			continue
+		}
 		// 可信必须正向匹配：checklog.jsonl 是 agent 可写的，未知 Source 值（笔误、
 		// 手改、注入）绝不能经兜底 else 落进 deterministic 桶——那是伪造后门。
 		// 凡未正向命中 deterministic 的一律计为 agent-claim。

@@ -31,7 +31,8 @@ func renderStatusWithEvidence(t *testing.T, det, claim int) string {
 		t.Fatal(err)
 	}
 	for i := 0; i < det; i++ {
-		checklog.Record(dir, &checklog.Entry{Check: checklog.CheckAutoCompile, Passed: true, TaskRef: taskRef})
+		// Checked: true 表示这是一条执行过的检查——未执行的记录不计入证据。
+		checklog.Record(dir, &checklog.Entry{Check: checklog.CheckAutoCompile, Passed: true, Checked: true, TaskRef: taskRef})
 	}
 	for i := 0; i < claim; i++ {
 		checklog.Record(dir, &checklog.Entry{Check: checklog.CheckTaskVerify, Passed: true, TaskRef: taskRef})
