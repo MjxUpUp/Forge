@@ -338,13 +338,14 @@ func runReviewPassAtOpts(root, explicitRef, note, reviewer string, o reviewOptio
 		// 源码变更」HARD 拦下后，自己再跑一遍 `forge review pass` 即可放行，全程无
 		// 复审（防君子不防小人）。现在距上次盖章的内容增量（与 task-complete 门禁同
 		// 算法：SourceChangesSince(ReviewedHeadCommit) 比对 ReviewedChangeHash）
-		// 必须显式确认：--note "<复审结论>"（诚实复审流记结论）或
-		// --acknowledge-changes（自我承担，记 WARN self-refresh 审计）。对变更内容
-		// 裸盖章一律【拒绝】。非源码变更（amend commit message、保内容 rebase）
-		// 指纹不变、无需确认；同状态重复盖章（瞬态重试）保持静默。基线不可达
-		// （历史被 amend/rebase+gc 改写）时同样【拒绝】裸盖章：基线没了就无法
+		// 必须由已绑定的 reviewer 复审：带 `--reviewer <同一 id>` 的复审放行（记 WARN
+		// re-review 审计），不带 --reviewer 的裸盖章一律【拒绝】；--note 只记录结论，
+		// 不能刷新基线。非源码变更（amend commit message、保内容 rebase）
+		// 指纹不变、无需复审；同状态重复盖章（瞬态重试）保持静默。基线不可达
+		// （历史被 amend/rebase+gc 改写）时同一个 reviewer 也【拒绝】：基线没了就无法
 		// 证明审后改了什么，fail-open 等于给「同 reviewer + 改写历史」留后门
-		// （review-ruthless-5 P1；2.1.0 改为连续性：同一个 reviewer 复审，换人显式 rotate）。
+		// （review-ruthless-5 P1；2.1.0 改为连续性：源码变更后由同一个 reviewer 复审，
+		// 换人须 --rotate-reviewer --reason 显式留痕）。
 		//
 		// 丢失更新加固（2026-08-29 审查轮）：load→守卫→盖章→保存 整段改在 per-task
 		// 锁内执行（MutateTaskState 锁内重载 state）——此前对锁前快照裸 SaveTaskState
