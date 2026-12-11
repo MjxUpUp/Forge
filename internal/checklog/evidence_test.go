@@ -60,8 +60,8 @@ func TestRecordSetsSourceDefault(t *testing.T) {
 // 显式标 Source 的条目按标注分桶，空 Source 的旧条目按 SourceForCheck 兜底后分桶。
 func TestBuildEvidenceChain_BucketsAndLegacyFallback(t *testing.T) {
 	entries := []Entry{
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckTaskVerify, Source: EvidenceAgentClaim, TaskRef: "t"},
 		// Legacy data without Source, falls back to deterministic.
 		//
@@ -118,22 +118,22 @@ func TestBuildEvidenceChain_ObservationChecksExcluded(t *testing.T) {
 		wantEscape bool
 	}{
 		{`scope-drift`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckName("scope-drift"), Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckName("scope-drift"), Source: EvidenceDeterministic, TaskRef: "t"}, // 多条 drift 也不计入
 		}, 1, 3, false},
 		{`cheat-scan`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckCheatScan, Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckCheatScan, Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 3, false},
 		{`review-pass/plan-first`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckReviewPass, Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckName("plan-first"), Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 3, false},
 		{`observation-hooks（tool-failure/subagent-stop/test-nudge/conventions）`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckToolFailure, Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckSubagentStop, Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckName("test-nudge"), Source: EvidenceDeterministic, TaskRef: "t"},
@@ -141,40 +141,40 @@ func TestBuildEvidenceChain_ObservationChecksExcluded(t *testing.T) {
 			{Check: CheckConventionsLint, Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 6, false},
 		{`unused-scan`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckName("unused-scan"), Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckName("unused-scan"), Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 3, false},
 		// escape-hatch：det=2（auto-compile+assertion 基线）+ 逃生条目被跳过但置标志。
 		{`escape-hatch（跳过分桶，但置 UsedEscapeHatch）`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
-			{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+			{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckEscapeHatch, Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 2, 3, true},
 		{`skill-trigger`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckSkillTrigger, Source: EvidenceDeterministic, TaskRef: "t"},
 			{Check: CheckSkillTrigger, Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 3, false},
 		{`kimi-plugin-stale`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckName("kimi-plugin-stale"), Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 2, false},
 		{`bundle-verify`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckBundleVerify, Source: EvidenceDeterministic, TaskRef: "t", Meta: map[string]string{MetaKeyVerdict: "verified"}},
 		}, 1, 2, false},
 		{`tool-failure`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckToolFailure, Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 2, false},
 		{`cross-repo-impact`, []Entry{
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 			{Check: CheckName("cross-repo-impact"), Source: EvidenceDeterministic, TaskRef: "t"},
 		}, 1, 2, false},
 		{`task-started`, []Entry{
 			{Check: CheckTaskStarted, Source: EvidenceDeterministic, TaskRef: "t"},
-			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+			{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		}, 1, 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -281,9 +281,9 @@ func TestEscapeDowngradedStrength(t *testing.T) {
 func TestForTask_LoadsAndBuckets(t *testing.T) {
 	dir := t.TempDir()
 	isolateDataHome(t)
-	Record(dir, &Entry{Check: CheckAutoCompile, Passed: true, TaskRef: "feat/e"})
+	Record(dir, &Entry{Check: CheckAutoCompile, Passed: true, Checked: true, TaskRef: "feat/e"})
 	Record(dir, &Entry{Check: CheckTaskVerify, Passed: true, TaskRef: "feat/e"})
-	Record(dir, &Entry{Check: CheckAssertion, Passed: true, TaskRef: "feat/e"})
+	Record(dir, &Entry{Check: CheckAssertion, Passed: true, Checked: true, TaskRef: "feat/e"})
 
 	ec, err := ForTask(dir, "feat/e")
 	if err != nil {
@@ -337,13 +337,13 @@ func TestStrengthClassification(t *testing.T) {
 // 正向命中 deterministic 的一律计为 agent-claim。
 func TestBuildEvidenceChain_UnknownSourceCountsAsAgentClaim(t *testing.T) {
 	entries := []Entry{
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckTaskVerify, Source: EvidenceAgentClaim, TaskRef: "t"},
 		// agent 可能写进 checklog.jsonl 的伪造/笔误 source 字符串——
 		// 必须计为 agent-claim，不是 deterministic。
-		{Check: CheckAutoCompile, Source: EvidenceSource("deterministic-typo"), TaskRef: "t"},
-		{Check: CheckAutoCompile, Source: EvidenceSource("DETERMINISTIC"), TaskRef: "t"},
-		{Check: CheckAutoCompile, Source: EvidenceSource("hook-verified"), TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceSource("deterministic-typo"), TaskRef: "t", Checked: true},
+		{Check: CheckAutoCompile, Source: EvidenceSource("DETERMINISTIC"), TaskRef: "t", Checked: true},
+		{Check: CheckAutoCompile, Source: EvidenceSource("hook-verified"), TaskRef: "t", Checked: true},
 	}
 	ec := BuildEvidenceChain(entries, "t")
 	if ec.Deterministic != 1 {
@@ -371,10 +371,10 @@ func TestBuildEvidenceChain_WorkActivityEscapeDoesNotCap(t *testing.T) {
 	// work-activity 逃生：节奏门禁，不得 cap。4 det + 1 escape(work-activity) →
 	// escape 不计入分桶，ratio 仍 4/4=1.0，Strength=Strong（不被 cap）。
 	entries := []Entry{
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckEscapeHatch, Source: EvidenceDeterministic, TaskRef: "t",
 			Detail: `escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)`},
 	}
@@ -389,10 +389,10 @@ func TestBuildEvidenceChain_WorkActivityEscapeDoesNotCap(t *testing.T) {
 	// task-verify Stop 逃生：与 work-activity 同属流程节奏类（compat 第二节第 5 条 ④），
 	// detail 由 embed_quality.go 的 bash 段固定写出——同样不得 cap。
 	entriesStop := []Entry{
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckEscapeHatch, Source: EvidenceDeterministic, TaskRef: "t",
 			Detail: `escape-hatch: task-verify Stop bounded block bypassed (env FORGE_TASK_VERIFY_STOP=0)`},
 	}
@@ -403,10 +403,10 @@ func TestBuildEvidenceChain_WorkActivityEscapeDoesNotCap(t *testing.T) {
 
 	// 验证类逃生（test-coverage）：仍 cap。同样证据形状，escape detail 是 test-coverage。
 	entriesVerify := []Entry{
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
-		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
+		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckEscapeHatch, Source: EvidenceDeterministic, TaskRef: "t",
 			Detail: `escape-hatch: test-coverage gate bypassed (per-task override or FORGE_TEST_COVERAGE=disable)`},
 	}
@@ -431,7 +431,7 @@ func TestBuildEvidenceChain_WorkActivityEscapeDoesNotCap(t *testing.T) {
 func TestBuildEvidenceChain_VerificationWhitelist(t *testing.T) {
 	entries := []Entry{
 		// 白名单成员：照旧按 Source 分桶（对既有验证 check 语义等价）。
-		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckName("acceptance"), Source: "", TaskRef: "t"}, // 空 Source 兜底仍生效
 		{Check: CheckTaskVerify, Source: EvidenceAgentClaim, TaskRef: "t"},
 		{Check: CheckName("acceptance"), Source: EvidenceDeterministic, TaskRef: "t"},
@@ -456,7 +456,7 @@ func TestBuildEvidenceChain_VerificationWhitelist(t *testing.T) {
 
 	// 白名单成员带未知 Source 仍走伪造后门规则：agent-claim，绝不 deterministic。
 	ec2 := BuildEvidenceChain([]Entry{
-		{Check: CheckAutoCompile, Source: EvidenceSource("hook-verified"), TaskRef: "t"},
+		{Check: CheckAutoCompile, Source: EvidenceSource("hook-verified"), TaskRef: "t", Checked: true},
 	}, "t")
 	if ec2.Deterministic != 0 || ec2.AgentClaim != 1 {
 		t.Fatalf(`未知 Source 应计 agent-claim: det=%d claim=%d, want 0/1`, ec2.Deterministic, ec2.AgentClaim)
@@ -474,5 +474,43 @@ func TestVerificationChecksIncludeMachineQuestioning(t *testing.T) {
 	}, "t")
 	if ec.Deterministic != 2 {
 		t.Fatalf(`mutation+fuzz 应计 deterministic（edge-checklist 是观察类不白名单）: got %d, want 2`, ec.Deterministic)
+	}
+}
+
+// 未执行的检查（Checked=false）既不是证据也不是声称，不计入任何一桶。
+//
+// taskpipeline 的实现门禁在阶段 D 之后不再运行内嵌的编译/断言检查，但会如实写下
+// 两条 Checked=false 的记录（auto-compile / assertion-check，Source=agent-claim）。
+// 它们说的是「这项检查没有跑」，与「agent 声称自己验证过」性质相反。2026-12-11
+// 实测：一个验收实跑通过、红判据转绿、评审通过的最小任务，因为这两条记录被计成
+// 声称，完成时被判为证据偏弱，并提示「核查声称的验证是否真发生过」——把人引向
+// 不存在的怀疑。写入这两条记录的代码也注明「这不是失败，也不是证据」。
+func TestBuildEvidenceChain_UncheckedEntriesNotCounted(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		source   EvidenceSource
+		wantDet  int
+		wantWant int
+	}{
+		{"未执行、来源标为确定性", EvidenceDeterministic, 1, 0},
+		{"未执行、来源标为声称", EvidenceAgentClaim, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// 未执行的记录：Checked 为 false（零值，与 taskpipeline 实际写入的一致）。
+			ec := BuildEvidenceChain([]Entry{
+				{Check: CheckName("acceptance"), Source: EvidenceDeterministic, TaskRef: "t"},
+				{Check: CheckAutoCompile, Source: tc.source, TaskRef: "t"},
+				{Check: CheckAssertion, Source: tc.source, TaskRef: "t"},
+			}, "t")
+			if ec.Deterministic != tc.wantDet {
+				t.Errorf("Deterministic=%d want %d（未执行的检查不应计入证据）", ec.Deterministic, tc.wantDet)
+			}
+			if ec.AgentClaim != tc.wantWant {
+				t.Errorf("AgentClaim=%d want %d（未执行的检查不是声称）", ec.AgentClaim, tc.wantWant)
+			}
+			if got := ec.Strength(); got != Strong {
+				t.Errorf("Strength=%v want Strong（唯一计入的是验收实跑）", got)
+			}
+		})
 	}
 }
