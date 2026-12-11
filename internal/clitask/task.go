@@ -801,11 +801,11 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			noTest := ""
 			if code != 0 {
 				noTest = redNeverReachedTestOnFullOutput(out)
-				if noTest == "" && redNeverStarted(tasktypes.RedAttempt{Exit: code}) {
-					noTest = reasonNotFinished
+				if noTest == "" && taskpipeline.RedNeverStarted(tasktypes.RedAttempt{Exit: code}) {
+					noTest = taskpipeline.ReasonNotFinished
 				}
-				if noTest == "" && redPrintedNothing(tasktypes.RedAttempt{Exit: code, Output: out}) {
-					noTest = reasonNoOutput
+				if noTest == "" && taskpipeline.RedPrintedNothing(tasktypes.RedAttempt{Exit: code, Output: out}) {
+					noTest = taskpipeline.ReasonNoOutput
 				}
 			}
 			state.RedAttempts = append(state.RedAttempts, tasktypes.RedAttempt{

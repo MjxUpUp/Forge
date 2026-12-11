@@ -295,7 +295,7 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 				continue
 			}
 			red++
-			if redNeverReachedReason(r) != "" {
+			if taskpipeline.RedNeverReachedReason(r) != "" {
 				waived++
 				continue
 			}
@@ -443,13 +443,15 @@ func renderTaskReport(rep *taskReportJSON) string {
 	// 事实清单（不评分）。
 	fmt.Fprintf(&b, "│\n│ 事实清单：")
 	if rep.Evidence != nil {
-		fmt.Fprintf(&b, "判据 %d（通过 %d）· 红先绿 %d/%d · 评审 %d 轮",
+		fmt.Fprintf(&b, "判据 %d（通过 %d）· 红先绿 %d/%d",
 			rep.Evidence.Criteria, rep.Evidence.CriteriaPassed,
-			rep.Evidence.RedFirstClosed, rep.Evidence.RedFirstTrials, rep.Evidence.ReviewRounds)
+			rep.Evidence.RedFirstClosed, rep.Evidence.RedFirstTrials)
 		if rep.Evidence.RedFirstExcused > 0 {
-			// 被豁免的红记录不计入上面的红先绿计数；不写出来，读的人会以为它们不存在。
+			// 被豁免的红记录不计入前面的红先绿计数。紧跟在那个数字后面写：不写出来，读的人
+			// 会以为它们不存在；离得太远，读的人不知道它在说哪个数字。
 			fmt.Fprintf(&b, "（另有 %d 条红记录没有跑到测试、已豁免，不计入红先绿）", rep.Evidence.RedFirstExcused)
 		}
+		fmt.Fprintf(&b, " · 评审 %d 轮", rep.Evidence.ReviewRounds)
 		if rep.Evidence.ReviewScore != nil {
 			fmt.Fprintf(&b, "（score %d）", *rep.Evidence.ReviewScore)
 		}

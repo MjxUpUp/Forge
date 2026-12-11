@@ -213,6 +213,10 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	state.Evidence = ev
 	completed := fmt.Sprintf("Task %s completed! 判据 %d 条（通过 %d）· 红先绿 %d/%d 条 · 评审 %d 轮",
 		state.TaskRef, ev.Criteria, ev.CriteriaPassed, ev.RedFirstClosed, ev.RedFirstTrials, ev.ReviewRounds)
+	if ev.RedFirstExcused > 0 {
+		// 被豁免的红记录不计入前面的红先绿计数，这里写明，读的人才知道它们的存在。
+		completed += fmt.Sprintf("（另有 %d 条红记录没有跑到测试、已豁免，不计入红先绿）", ev.RedFirstExcused)
+	}
 	if ev.ReviewScore != nil {
 		completed += fmt.Sprintf("（score %d）", *ev.ReviewScore)
 	}

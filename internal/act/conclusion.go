@@ -72,12 +72,16 @@ type Conclusion struct {
 	AcceptancePass int `json:"acceptance_pass"` // verify-acceptance 通过条目数
 	// Total number of acceptance criteria.
 	AcceptanceTotal int `json:"acceptance_total"` // 验收标准总数
-	// RedFirstTrials counts registered red-first criteria; RedFirstClosed counts the
-	// ones that already turned green on the same command.
+	// RedFirstTrials counts red-first records that are valid failing-first proofs (a test
+	// ran and failed); RedFirstClosed counts the ones that already turned green on the
+	// same command. Red records excused by the task's red-first override are not included
+	// in either; they are counted in RedFirstExcused.
 	//
-	// RedFirstTrials / RedFirstClosed：先失败证明的登记数 / 已转绿数（事实，不是率）。
-	RedFirstTrials int `json:"red_first_trials,omitempty"`
-	RedFirstClosed int `json:"red_first_closed,omitempty"`
+	// RedFirstTrials / RedFirstClosed：有效的先失败证明的条数 / 其中已转绿的条数（事实，
+	// 不是率）。被豁免的红记录不计入这两项，单独记在 RedFirstExcused。
+	RedFirstTrials  int `json:"red_first_trials,omitempty"`
+	RedFirstClosed  int `json:"red_first_closed,omitempty"`
+	RedFirstExcused int `json:"red_first_excused,omitempty"`
 	// ReviewRounds is the number of review-pass rounds recorded on the task.
 	//
 	// ReviewRounds：评审轮次数（同一 reviewer 复审的轮次史）。
@@ -128,6 +132,7 @@ func BuildConclusion(
 		c.AcceptanceTotal = ev.Criteria
 		c.RedFirstTrials = ev.RedFirstTrials
 		c.RedFirstClosed = ev.RedFirstClosed
+		c.RedFirstExcused = ev.RedFirstExcused
 		c.ReviewRounds = ev.ReviewRounds
 		c.Escapes = ev.Escapes
 	}

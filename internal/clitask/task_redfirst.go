@@ -3,7 +3,6 @@ package clitask
 import (
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
@@ -27,7 +26,7 @@ import (
 func CheckRedFirst(root string, s *tasktypes.TaskState) error {
 	for _, r := range excusedRedAttempts(s) {
 		row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, s.TaskRef,
-			"先失败证明已豁免："+redNeverReachedReason(r)+"；理由："+s.Overrides.RedFirstReason+"；命令："+strings.TrimSpace(r.Run))
+			"先失败证明已豁免："+taskpipeline.RedNeverReachedReason(r)+"；理由："+s.Overrides.RedFirstReason+"；命令："+strings.TrimSpace(r.Run))
 		row.TaskRef = s.TaskRef
 		if err := checklog.Record(root, row); err != nil {
 			return fmt.Errorf("先失败证明已豁免，但审计记录写入失败：%w", err)
@@ -43,14 +42,15 @@ func CheckRedFirstReadOnly(root string, s *tasktypes.TaskState) error {
 }
 
 // excusedRedAttempts 返回任务里被豁免的红记录：任务设置了豁免，且这条记录没有跑到
-// 测试。任务没有设置豁免时返回空。
+// 测试。判断用 taskpipeline.IsExcusedRedAttempt——事实清单和交付单也用它，三处对同一条
+// 记录的结论因此一致。任务没有设置豁免时返回空。
 func excusedRedAttempts(s *tasktypes.TaskState) []tasktypes.RedAttempt {
-	if s == nil || !taskpipeline.RedFirstOverridden(s.Overrides) {
+	if s == nil {
 		return nil
 	}
 	var out []tasktypes.RedAttempt
 	for _, r := range s.RedAttempts {
-		if strings.TrimSpace(r.Run) != "" && r.Exit != 0 && redNeverReachedReason(r) != "" {
+		if taskpipeline.IsExcusedRedAttempt(s.Overrides, r) {
 			out = append(out, r)
 		}
 	}
@@ -78,15 +78,16 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 		if strings.TrimSpace(r.Head) != strings.TrimSpace(s.HeadCommit) {
 			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
-		if why := redNeverReachedReason(r); why != "" {
-			if !taskpipeline.RedFirstOverridden(s.Overrides) {
+		if why := taskpipeline.RedNeverReachedReason(r); why != "" {
+			// 「是否被豁免」由 taskpipeline.IsExcusedRedAttempt 判定，事实清单和交付单用的是
+			// 同一个函数。豁免的只有「没有跑到测试」这一件事——下面关于提交时间和历史
+			// 归属的检查照常进行，被豁免的记录同样要有可信的来历。只有最后一项「后来
+			// 必须通过」对它不适用：这条命令本来就不是测试，要求它转绿没有意义。
+			// 审计记录由 CheckRedFirst 在调用这里之前写，这里不写：门禁会反复运行，不能
+			// 每次都留记录。
+			if !taskpipeline.IsExcusedRedAttempt(s.Overrides, r) {
 				return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 			}
-			// 任务设置了先失败证明的豁免：这条记录「没有跑到测试」可以接受。豁免的只有
-			// 这一件事——下面关于提交时间和历史归属的检查照常进行，被豁免的记录同样要有
-			// 可信的来历。只有最后一项「后来必须通过」对它不适用：这条命令本来就不是测试，
-			// 要求它转绿没有意义。审计记录由 CheckRedFirst 在调用这里之前写，这里不写：
-			// 门禁会反复运行，不能每次都留记录。
 			excused = true
 		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
@@ -144,85 +145,16 @@ func redNeverReachedTestOnFullOutput(output string) string {
 	return ""
 }
 
-// reasonNotFinished、reasonNoOutput 和 redRecordRecovery 是拒绝信息和开工提示共用的
-// 文字：前两者说明命令为什么没有跑到测试，后者说明怎么恢复。两处必须说法一致。
+// redRecordRecovery 是拒绝信息和开工提示共用的文字，说明遇到无效的红记录时怎么恢复。
+// 两处必须说法一致。
 const (
-	reasonNotFinished = "命令没有跑完（超时，或命令不存在、无法执行）"
-	reasonNoOutput    = "命令失败了，但没有输出任何内容。断言失败的测试都会打印失败信息，所以这条命令不是一条测试（例如用 grep -q 或 test -f 检查某个东西当时不存在：这只说明写代码之前它不在，没有断言任何行为）"
 	redRecordRecovery = "先把测试写出来并确认它因为断言失败而变红，再登记 --accept-red。" +
 		"红记录只在 task start 时登记；对已经开工的任务，用 forge task abort 清掉本任务的状态（不动代码）后重新 task start。" +
 		"一次运行里同时有加载失败和断言失败时，可以把命令缩小到只跑那个断言失败的测试文件。"
 )
 
-// redNeverStarted 报告一条红记录是否因为命令没有跑完而失败。runPreflightCommand 在
-// 命令超时、命令不存在或没有执行权限时记退出码 -1（见 task_preflight.go）。这些情况下
-// 没有任何测试结果，这条红记录同样证明不了新行为先失败过。
-func redNeverStarted(r tasktypes.RedAttempt) bool {
-	return r.Exit == -1
-}
-
-// redPrintedNothing 报告一条红记录是否「命令失败了，但没有输出任何内容」。
-//
-// 依据是一项观察：常见测试工具在断言失败时都会打印失败信息（实测过 go test 的普通
-// 和 -json 两种输出，以及 node --test 的普通和精简报告；go test 不带 -v 时也有
-// 131 字节）。所以一条失败了却什么都不输出的命令，多半不是测试，例如 grep -q 或
-// test -f：它们只说明某个东西当时不存在，写代码之前这个条件天然成立。
-//
-// 这不是对所有测试工具的证明。某个工具如果支持在失败时保持静默（例如 --quiet 之类
-// 的参数），它的红记录会被这条规则拒绝。遇到这种情况，去掉静默参数重新登记即可。
-// 这条规则对新旧记录都适用：空输出不会被截断改写。它只说明「不像测试」，不能证明
-// 一条有输出的命令跑的就是测试——那是整个检查一贯的取舍。
-func redPrintedNothing(r tasktypes.RedAttempt) bool {
-	return r.Exit != 0 && r.Exit != -1 && strings.TrimSpace(r.Output) == ""
-}
-
-// oldJustCouldNotFind 匹配「整段输出只有一行 Could not find '…'」。保存过的旧记录里换行
-// 已被换成空格，所以用整体匹配来判断后面是否还有别的内容。
-var oldJustCouldNotFind = regexp.MustCompile(`^Could not find '[^']+'$`)
-
-// oldRedNeverReachedTest 用于本字段出现之前登记的红记录：只能看到截断到 300 字节、
-// 换行被换成空格之后的输出。在这里只认不依赖位置的特征。Could not find '…' 只在
-// 保存下来的输出整体就是这一行时才算：后面还跟着其他内容时，分不清它来自 Node 还是
-// 被测代码打印的日志；整段输出就这一行时可以确定是 Node 的报错，因为测试一旦跑过，
-// 输出里还会有测试框架的行。
-func oldRedNeverReachedTest(output string) string {
-	if oldJustCouldNotFind.MatchString(strings.TrimSpace(output)) {
-		return "Node 找不到测试文件，这条命令没有运行任何测试"
-	}
-	if strings.Contains(output, "Error [ERR_MODULE_NOT_FOUND]") || strings.Contains(output, "Cannot find module '") || strings.Contains(output, "Cannot find module \"") {
-		return "Node 加载测试时找不到需要的模块，没有运行任何测试"
-	}
-	if strings.Contains(output, "does not provide an export named") {
-		return "Node 加载测试时发现模块缺少测试要的导出，没有运行任何测试"
-	}
-	if strings.Contains(output, "[setup failed]") {
-		return "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试"
-	}
-	return ""
-}
-
-// redNeverReachedReason 报告一条红记录为什么「失败了，但没有跑到测试」；跑到了测试
-// 时返回空串。完成时的检查（CheckRedFirst）和交付单（task report）都用这一个函数，
-// 两处对同一条记录的判断因此不会不一致。
-func redNeverReachedReason(r tasktypes.RedAttempt) string {
-	if r.TestRanJudged {
-		// 登记时已经按完整输出判断过，结论就是 NoTestRan（空串即「跑到了测试」）。
-		// 不在这里重新判断：能看到的只有截断后的输出，一条跑到了测试的记录可能因为
-		// 前部恰好有加载失败的报错而被误判。
-		return r.NoTestRan
-	}
-	// 走到这里的是 TestRanJudged 出现之前登记的旧记录，只能退回看已保存的输出：
-	// 那是截断到 300 字节、换行被换成空格之后的文本，特征可能已被截掉，所以对旧记录
-	// 只拦确定无疑的形态（见 oldRedNeverReachedTest）。
-	why := oldRedNeverReachedTest(r.Output)
-	if why == "" && redNeverStarted(r) {
-		why = reasonNotFinished
-	}
-	if why == "" && redPrintedNothing(r) {
-		why = reasonNoOutput
-	}
-	return why
-}
+// 「一条红记录为什么没有跑到测试」的判定在 taskpipeline.RedNeverReachedReason，只保留
+// 一份：完成时的检查、事实清单和交付单都调用它，本包不再有自己的版本。
 
 // hasPassingGreen 找同一 Run 且已通过的绿判据。两侧都过 NormalizeGoTestRun：
 // task start 会把带 expected 的 `go test …` 改写成 `go test -v …`，而 --accept-red

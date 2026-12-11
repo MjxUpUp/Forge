@@ -472,9 +472,14 @@ func runTaskScore(cmd *cobra.Command, args []string) error {
 		fmt.Println(strings.Repeat("─", 60))
 		for _, s := range done {
 			ev := taskpipeline.BuildTaskEvidence(root, s)
-			fmt.Printf("  %s — %s  判据 %d/%d 红先绿 %d/%d 评审 %d 轮 逃生 %d\n",
+			// 被豁免的红记录不计入红先绿的计数；写明有几条，读的人才知道它们的存在。
+			excused := ""
+			if ev.RedFirstExcused > 0 {
+				excused = fmt.Sprintf("（另有 %d 条已豁免，不计入红先绿）", ev.RedFirstExcused)
+			}
+			fmt.Printf("  %s — %s  判据 %d/%d 红先绿 %d/%d%s 评审 %d 轮 逃生 %d\n",
 				s.TaskRef, s.CompletedAt.Format("2006-01-02 15:04"),
-				ev.CriteriaPassed, ev.Criteria, ev.RedFirstClosed, ev.RedFirstTrials, ev.ReviewRounds, ev.Escapes)
+				ev.CriteriaPassed, ev.Criteria, ev.RedFirstClosed, ev.RedFirstTrials, excused, ev.ReviewRounds, ev.Escapes)
 		}
 		return nil
 	}

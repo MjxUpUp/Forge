@@ -470,8 +470,8 @@ func TestOldRedNeverReachedTest(t *testing.T) {
 		{"✖ ids are random ℹ tests 3 ℹ fail 3", ""},
 	}
 	for _, c := range cases {
-		if got := oldRedNeverReachedTest(c.out); got != c.want {
-			t.Errorf("oldRedNeverReachedTest(%q) = %q, want %q", c.out, got, c.want)
+		if got := taskpipeline.OldRedNeverReachedTest(c.out); got != c.want {
+			t.Errorf("taskpipeline.OldRedNeverReachedTest(%q) = %q, want %q", c.out, got, c.want)
 		}
 	}
 }
@@ -599,7 +599,7 @@ func TestRedAttempts_OtherFormsThatNeverReachedTest(t *testing.T) {
 		if why := redNeverReachedTestOnFullOutput(missingExport); why == "" {
 			t.Fatal("完整输出必须识别出缺少导出")
 		}
-		if why := oldRedNeverReachedTest(truncatePreflightOutput(missingExport)); why == "" {
+		if why := taskpipeline.OldRedNeverReachedTest(truncatePreflightOutput(missingExport)); why == "" {
 			t.Fatal("缺少导出的特征不依赖位置，旧记录也必须识别")
 		}
 		if err := CheckRedFirst(dir, state(tasktypes.RedAttempt{Output: truncatePreflightOutput(missingExport)})); err == nil {
@@ -700,7 +700,7 @@ func TestRedNeverReachedTest_MixedRunIsNotRejected(t *testing.T) {
 	}
 	// 旧记录只保存了前 300 字节：断言失败出现在输出靠后的位置，保存不下来。对旧记录
 	// 无法确认这次运行是否有效，所以保持拒绝，由提示里的说明告诉用户怎么处理。
-	if why := oldRedNeverReachedTest(truncatePreflightOutput(mixed)); why == "" {
+	if why := taskpipeline.OldRedNeverReachedTest(truncatePreflightOutput(mixed)); why == "" {
 		t.Fatal("旧记录看不到后面的断言失败，应保持拒绝")
 	}
 

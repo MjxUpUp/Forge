@@ -20,9 +20,9 @@ func BuildTaskEvidence(root string, state *TaskState) *tasktypes.TaskEvidence {
 	}
 	for _, r := range state.RedAttempts {
 		// 被豁免的红记录没有跑到测试，不是有效的先失败证明：不计入尝试数和已闭合数，
-		// 单独计数。判断依据与完成时的检查一致——任务设置了豁免，且这条记录在登记时
-		// 被判定为没有跑到测试（见 clitask.CheckRedFirst）。
-		if RedFirstOverridden(state.Overrides) && r.NoTestRan != "" {
+		// 单独计数。是否被豁免由 IsExcusedRedAttempt 判定，完成时的检查用的是同一个函数
+		// （见本包的 redfirst_reason.go）。
+		if IsExcusedRedAttempt(state.Overrides, r) {
 			ev.RedFirstExcused++
 			continue
 		}

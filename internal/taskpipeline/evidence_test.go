@@ -86,3 +86,30 @@ func TestBuildTaskEvidence_ExcusedRedAttemptsNotCountedAsTrials(t *testing.T) {
 		t.Fatalf("应单独记下 1 条被豁免的记录, got %d", ev.RedFirstExcused)
 	}
 }
+
+// TestBuildTaskEvidence_OldFormatExcusedRecord 与上一条测试相同，但记录是旧格式：登记时
+// 还没有保存判定结论（TestRanJudged 为 false、NoTestRan 为空），只能按已保存的输出判断。
+// 独立评审发现了这里的不一致：完成时的检查按已保存的输出判定它被豁免并放行了任务，
+// 事实清单却仍把它算作一次有效的先失败证明。现在两处用同一个判断。
+func TestBuildTaskEvidence_OldFormatExcusedRecord(t *testing.T) {
+	old := tasktypes.RedAttempt{
+		Run: "test -f missing.txt", Exit: 1,
+		// 旧格式：没有登记时的判定结论，只有保存下来的输出。
+		Output: "Could not find 'missing.txt'",
+	}
+	on := tasktypes.TaskOverrides{RedFirst: "disable", RedFirstReason: "任务在规则收紧之前开工"}
+	state := &TaskState{
+		Overrides:   on,
+		RedAttempts: []tasktypes.RedAttempt{old},
+	}
+	if !IsExcusedRedAttempt(state.Overrides, old) {
+		t.Fatal("前提不成立：这条旧格式的记录应被判定为已豁免")
+	}
+	ev := BuildTaskEvidence("", state)
+	if ev.RedFirstTrials != 0 || ev.RedFirstClosed != 0 {
+		t.Fatalf("被豁免的旧格式记录不应计入先失败证明的尝试数: %+v", ev)
+	}
+	if ev.RedFirstExcused != 1 {
+		t.Fatalf("应单独记下 1 条被豁免的记录, got %+v", ev)
+	}
+}
