@@ -65,13 +65,14 @@ func TestRenderReviewPassBlindSpot(t *testing.T) {
 	}
 }
 
-// TestRunReviewPassAt_ReworkRoundRequiresRecheck 钉住自助刷新守卫
+// TestReviewContinuity_ReworkRoundRequiresSameReviewer 钉住自助刷新守卫
 // （2026-08-25 gate-loopholes，取代 2026-08 的盖章后 advisory）：当
 // `forge review pass` 重盖的基线自上次盖章以来【源码内容】已变——修复再提交的
-// 循环形状——裸 pass 一律【拒绝】；agent 必须派新的只读 reviewer 并用
-// `--reviewer <新 id>` 记录（同一 reviewer 自证与 --note 刷新基线都已移除）。非源码增量
-// （amend commit message、内容不变）无需确认；同状态重复盖章（瞬态重试）保持
-// 静默。动机：快照闭环（task-complete 硬阻断）只强制循环的「形状」；旧
+// 循环形状——不带 `--reviewer` 的裸 pass 一律【拒绝】；复审由【同一个】已绑定的
+// reviewer 承接（`--reviewer <同一 id>`，记 WARN re-review 审计）。换一个不同的
+// id 被拒，除非显式 `--rotate-reviewer --reason` 留痕；--note 不能刷新基线。非源码
+// 增量（amend commit message、内容不变）无需确认；同状态重复盖章（瞬态重试）
+// 保持静默。动机：快照闭环（task-complete 硬阻断）只强制循环的「形状」；旧
 // advisory 让修复者零复审零审计地自助刷新基线（真实 usage 日志案例：agent 被
 // HARD 拦后直接自己重跑 `forge review pass` 放行）。
 func TestReviewContinuity_ReworkRoundRequiresSameReviewer(t *testing.T) {
