@@ -1,8 +1,10 @@
 package ci
 
 // 本包守护 forge 自身发布链路（.github/workflows/release.yml）的结构不变质。
-// 这是"CI 防绕过"的沙盒验证层：解析 release.yml 断言 needs 强依赖链和触发条件，
+// 这是"CI 防绕过"的沙盒验证层：解析 release.yml 断言 needs 硬依赖链和触发条件，
 // 不触发真实 release——未来有人误删 needs: test / 改触发条件，本测试立刻红。
+// 需要二进制参数的守卫脚本（scripts/checks/*.sh）的行为测试也放在这里，
+// 其中 release-smoke.sh 属于发布链路，red-first-e2e.sh 不属于。
 //
 // 历史教训（2026-06，v0.27.0/v0.27.1）：release.yml 的 needs 链本身是对的，
 // 但发版被手动 gh release + npm publish 整个绕过（没走 workflow）。本测试守护
@@ -10,7 +12,9 @@ package ci
 // （那层无法沙盒验证——手动行为不在 CI 内）。
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -538,5 +542,87 @@ func TestReleaseSmoke_AcceptsBareCommandName(t *testing.T) {
 	}
 	if strings.Contains(s, `if [ ! -x "$BIN" ]`) && !strings.Contains(s, "command -v") {
 		t.Errorf("release-smoke.sh 不能只对参数做 [-x] 判断——PATH 上的裸命令名会被误判为缺失")
+	}
+}
+
+// TestBinaryTakingChecksReportBinaryUnderTest 钉住需要二进制参数的守卫脚本的行为：
+// 开头必须真的把「实际运行的是哪个二进制」打印出来。
+//
+// 为什么是行为测试而不是查字符串：不带参数运行时，脚本会退回到 PATH 上的 forge
+// 或 ./forge，可能是旧版本。2026-12-11 实际发生过：有人不带参数运行先失败证明的
+// e2e，测到的是系统里的旧版 forge，把旧版本的行为当成了当前代码的回归。
+// 只查子串守不住——注释里出现同一句话就能让测试通过（评审实证）。
+//
+// 做法：在临时目录放一个立即失败的假 forge。假 forge 让脚本在打印行之后才失败，
+// 所以不需要真的 forge，也不需要脚本跑完。两种传参方式各验一次：
+//   - 传路径：断言第一行输出报告了传入的路径。
+//   - 传裸命令名（把假 forge 所在目录放进 PATH）：断言打印的是它在 PATH 上的绝对
+//     路径——这正是事故发生的形态：不带参数时脚本退回到 PATH 上的 forge。
+func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("没有 sh，跳过（这两个脚本是 POSIX sh 脚本）")
+	}
+	fakeDir := t.TempDir()
+	fake := filepath.Join(fakeDir, "forge")
+	// 假 forge 的退出码取一个 sh 自己不会用的值，核对时才能区分「是它退出的」
+	// 和「路径不存在（127）」「不可执行（126）」。
+	const fakeForgeExit = 65
+	if err := os.WriteFile(fake, []byte("#!/usr/bin/env sh\nexit 65\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	checks := filepath.Join("..", "..", "scripts", "checks")
+	for _, tc := range []struct{ script, prefix string }{
+		{"red-first-e2e.sh", "red-first-e2e: 实际测试的二进制: "},
+		{"release-smoke.sh", "release-smoke: 实际测试的二进制: "},
+	} {
+		for _, argv := range []struct{ name, arg string }{
+			{"传路径", fake},
+			{"传裸命令名", "forge"},
+		} {
+			cmd := exec.Command(sh, filepath.Join(checks, tc.script), argv.arg)
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Errorf("%s（%s）用假 forge 运行应当失败（假 forge 固定退出 %d），却通过了", tc.script, argv.name, fakeForgeExit)
+				continue
+			}
+			first := string(out)
+			if i := strings.IndexByte(first, '\n'); i >= 0 {
+				first = first[:i]
+			}
+			// 不比较路径的字符串写法：Git Bash（Windows）会把 PATH 里的 Windows 路径
+			// 转成 /tmp/… 的形式，command -v 返回的是转换后的写法，与传入的不同但
+			// 指向同一个文件。这里只检查前缀；路径本身在下面分别验证。
+			if !strings.HasPrefix(first, tc.prefix) {
+				t.Errorf("%s（%s）的第一行输出应以「%s」开头\n 得到: %q", tc.script, argv.name, tc.prefix, first)
+				continue
+			}
+			reported := strings.TrimPrefix(first, tc.prefix)
+			if argv.arg != "forge" {
+				// 传路径：脚本原样打印。
+				if reported != argv.arg {
+					t.Errorf("%s（%s）应原样报告传入的路径\n 得到: %q\n 期望: %q", tc.script, argv.name, reported, argv.arg)
+				}
+				continue
+			}
+			// 传裸命令名：脚本应报告它在 PATH 上解析到的路径。不比较字符串写法——
+			// Git Bash（Windows）会把 PATH 里的 Windows 路径转成 /tmp/… 的形式，
+			// 与测试生成的路径写法不同但指向同一个文件。改为运行打印出的路径，核对
+			// 退出码：应当就是那个假 forge。必须核对退出码而不只是「运行失败」——
+			// 路径不存在时 sh 退出 127、路径是目录时退出 126，只查失败会放过它们。
+			// 路径只有 sh 认识（Git Bash 的 /tmp/… 写法 Go 在 Windows 上找不到），所以
+			// 作为参数交给 sh 执行，不拼进命令文本。
+			if reported == "" || reported == argv.arg {
+				t.Errorf("%s（%s）应报告解析后的绝对路径，得到 %q", tc.script, argv.name, reported)
+				continue
+			}
+			var exitErr *exec.ExitError
+			if rerr := exec.Command(sh, reported).Run(); rerr == nil {
+				t.Errorf("%s（%s）报告的二进制 %q 运行后应当失败（假 forge 固定退出 %d），却通过了", tc.script, argv.name, reported, fakeForgeExit)
+			} else if !errors.As(rerr, &exitErr) || exitErr.ExitCode() != fakeForgeExit {
+				t.Errorf("%s（%s）报告的二进制 %q 运行后不是假 forge 的退出码 %d——它不是 PATH 上解析到的那个 forge（err: %v）", tc.script, argv.name, reported, fakeForgeExit, rerr)
+			}
+		}
 	}
 }

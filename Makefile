@@ -9,8 +9,11 @@ LDFLAGS = -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DAT
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/forge.exe ./cmd/forge/
 
+# -count=1：有些测试会运行 scripts/ 下的脚本并断言输出，而 Go 的测试缓存只跟踪
+# Go 源码和包内打开的文件，脚本内容变了缓存不会失效——本地改完脚本再跑 make test
+# 会读到改动前的旧结果（2026-12-11 实证）。CI 与 premerge 本就带 -count=1。
 test:
-	go test ./...
+	go test ./... -count=1
 
 # canary：死代码金丝雀双零门禁（staticcheck + deadcode），CI（ci.yml build job
 # 的 ubuntu 步骤）调用同一目标——工具版本与口径的唯一真相源在这里。

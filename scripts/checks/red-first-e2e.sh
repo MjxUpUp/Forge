@@ -17,6 +17,8 @@ if ! command -v -- "$BIN" >/dev/null 2>&1 && [ ! -x "$BIN" ]; then
   echo "red-first-e2e: 找不到可执行文件: $BIN" >&2
   exit 2
 fi
+# 报告实际测试的二进制：不带参数时这里退回到 PATH 上的 forge，可能是旧版本。
+echo "red-first-e2e: 实际测试的二进制: $(command -v -- "$BIN" 2>/dev/null || echo "$BIN")"
 
 work=$(mktemp -d)
 data=$(mktemp -d)
