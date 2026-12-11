@@ -10,7 +10,12 @@
 # 退出码：0 = 发布物能建 change、能封印证据、check 认账；非 0 = 发布物坏。
 set -euo pipefail
 
-BIN="${1:-./forge}"
+BIN="${1:-}"
+# 二进制必须显式指定。这里过去不带参数时退回到 ./forge，可能是旧版本。
+if [ -z "$BIN" ]; then
+  echo "release-smoke: 必须显式指定要测的 forge 二进制：sh scripts/checks/release-smoke.sh <forge 二进制路径或 PATH 上的命令名>" >&2
+  exit 2
+fi
 # `forge` 这类裸命令名按 PATH 解析（CI 里 npm i -g 装出来的就在 PATH 上）；
 # 带路径的仍按文件判断。
 if ! resolved="$(command -v -- "$BIN" 2>/dev/null)"; then
@@ -22,8 +27,10 @@ if [ ! -x "$BIN" ]; then
   echo "release-smoke: 找不到可执行文件: $BIN" >&2
   exit 2
 fi
-# 报告实际测试的二进制：不带参数时这里退回到 ./forge，可能是旧版本。
+# 报告实际测试的二进制和它的版本：路径要靠认，版本一眼能对。
 echo "release-smoke: 实际测试的二进制: $BIN"
+# 取版本不中断脚本：它只是给人看的线索，不该让一个能跑的二进制因为 version 子命令而被拒。
+echo "release-smoke: 版本: $("$BIN" version 2>/dev/null || echo '（取不到版本）')"
 
 WORK="$(mktemp -d)"
 # Windows 上临时目录偶尔有句柄未释放，清理失败不能把已经通过的 smoke 判成失败。

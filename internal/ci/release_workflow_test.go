@@ -566,9 +566,11 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 	fakeDir := t.TempDir()
 	fake := filepath.Join(fakeDir, "forge")
 	// 假 forge 的退出码取一个 sh 自己不会用的值，核对时才能区分「是它退出的」
-	// 和「路径不存在（127）」「不可执行（126）」。
+	// 和「路径不存在（127）」「不可执行（126）」。只有 `version` 子命令成功，
+	// 打印一个可识别的版本串——脚本要把它打印出来。
 	const fakeForgeExit = 65
-	if err := os.WriteFile(fake, []byte("#!/usr/bin/env sh\nexit 65\n"), 0755); err != nil {
+	const fakeForgeVersion = "forge version 0.0.0-fake"
+	if err := os.WriteFile(fake, []byte("#!/usr/bin/env sh\nif [ \"$1\" = version ]; then echo '"+fakeForgeVersion+"'; exit 0; fi\nexit 65\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	checks := filepath.Join("..", "..", "scripts", "checks")
@@ -576,6 +578,30 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 		{"red-first-e2e.sh", "red-first-e2e: 实际测试的二进制: "},
 		{"release-smoke.sh", "release-smoke: 实际测试的二进制: "},
 	} {
+		// 没指定二进制：必须拒绝，退出码 2，并说明必须显式指定。脚本过去会退回到
+		// PATH 上的 forge 或 ./forge，于是悄悄测到旧版本。不带参数和传空字符串
+		// 是同一种情况，两个脚本对它们的处理必须一致。
+		for _, form := range []struct {
+			name string
+			args []string
+		}{
+			{"不带参数", nil},
+			{"传空字符串", []string{""}},
+		} {
+			cmd := exec.Command(sh, append([]string{filepath.Join(checks, tc.script)}, form.args...)...)
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			switch {
+			case err == nil:
+				t.Errorf("%s（%s）应被拒绝（二进制必须显式指定），却通过了", tc.script, form.name)
+			case !errors.As(err, &exitErr) || exitErr.ExitCode() != 2:
+				t.Errorf("%s（%s）应以退出码 2 拒绝（err: %v）\n 输出: %q", tc.script, form.name, err, string(out))
+			case !strings.Contains(string(out), "必须显式指定"):
+				t.Errorf("%s（%s）应说明二进制必须显式指定\n 得到: %q", tc.script, form.name, string(out))
+			}
+		}
+
 		for _, argv := range []struct{ name, arg string }{
 			{"传路径", fake},
 			{"传裸命令名", "forge"},
@@ -599,6 +625,11 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 				continue
 			}
 			reported := strings.TrimPrefix(first, tc.prefix)
+			// 第二行打印被测二进制的版本：只有路径的话，读的人要靠认出路径来判断
+			// 测的是不是预期的那个版本。
+			if !strings.Contains(string(out), fakeForgeVersion) {
+				t.Errorf("%s（%s）应打印被测二进制的版本 %q\n 得到: %q", tc.script, argv.name, fakeForgeVersion, string(out))
+			}
 			if argv.arg != "forge" {
 				// 传路径：脚本原样打印。
 				if reported != argv.arg {
