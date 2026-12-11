@@ -98,8 +98,8 @@
 6. 提交、再审查、再记录、再完结——顺序是：`git commit` → 派**负责本任务的 code-review
    子 agent**（首轮绑定、之后复用同一 id）审查当前 diff → `forge review pass --score <0-100>
    --reviewer <该 id> --criteria-reviewed <核对了多少条判据> [--findings <上一轮清单>]` → `forge task gate task-complete` →
-   `forge task complete`。`review pass` 是 task-complete 的硬前置；评审者不得与实现者同一 id（`task start --agent` 登记的那个）；审查后改源码会因快照
-   不一致被拒——由同一个 reviewer 复审（换人须 `--rotate-reviewer --reason`）。
+   `forge task complete`。`review pass` 是 task-complete 的硬前置；评审者不得与实现者同一 id（`task start --agent` 登记的那个）；
+   审查后改了源码，要由**同一个 reviewer 复审**新的改动；换人会被拒绝，确需换人须 `--rotate-reviewer --reason "<原因>"`。
 7. `forge task report --ref <分支名>` 出交付单（完成后必须带 `--ref`）；单里披露
    影响面（impact 的文档/测试建议），评审者未记录时会标出来。
 8. 卡住或方向错了：`forge task abort`（只清 state，不动代码）；逃生舱 `task override`
