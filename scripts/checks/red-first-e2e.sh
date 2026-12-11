@@ -12,14 +12,14 @@
 # 用法：sh scripts/checks/red-first-e2e.sh <forge 二进制|PATH 上的命令名>
 set -eu
 
+BIN="${1:-}"
 # 二进制必须显式指定。这里过去不带参数时退回到 PATH 上的 forge，可能是旧版本——
 # 2026-12-11 实际发生过：有人不带参数运行，测到的是系统里的旧版 forge，把旧版本的
-# 行为当成了当前代码的回归。
-if [ "$#" -lt 1 ]; then
+# 行为当成了当前代码的回归。传了空字符串同样算没指定。
+if [ -z "$BIN" ]; then
   echo "red-first-e2e: 必须显式指定要测的 forge 二进制：sh scripts/checks/red-first-e2e.sh <forge 二进制|PATH 上的命令名>" >&2
   exit 2
 fi
-BIN="$1"
 if ! command -v -- "$BIN" >/dev/null 2>&1 && [ ! -x "$BIN" ]; then
   echo "red-first-e2e: 找不到可执行文件: $BIN" >&2
   exit 2

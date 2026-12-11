@@ -578,15 +578,28 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 		{"red-first-e2e.sh", "red-first-e2e: 实际测试的二进制: "},
 		{"release-smoke.sh", "release-smoke: 实际测试的二进制: "},
 	} {
-		// 不带参数：必须拒绝。脚本过去会退回到 PATH 上的 forge 或 ./forge，
-		// 于是悄悄测到旧版本；现在二进制必须显式指定。
-		noArg := exec.Command(sh, filepath.Join(checks, tc.script))
-		noArg.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-		noArgOut, noArgErr := noArg.CombinedOutput()
-		if noArgErr == nil {
-			t.Errorf("%s 不带参数运行应被拒绝（二进制必须显式指定），却通过了", tc.script)
-		} else if !strings.Contains(string(noArgOut), "必须显式指定") {
-			t.Errorf("%s 不带参数运行时应说明二进制必须显式指定\n 得到: %q", tc.script, string(noArgOut))
+		// 没指定二进制：必须拒绝，退出码 2，并说明必须显式指定。脚本过去会退回到
+		// PATH 上的 forge 或 ./forge，于是悄悄测到旧版本。不带参数和传空字符串
+		// 是同一种情况，两个脚本对它们的处理必须一致。
+		for _, form := range []struct {
+			name string
+			args []string
+		}{
+			{"不带参数", nil},
+			{"传空字符串", []string{""}},
+		} {
+			cmd := exec.Command(sh, append([]string{filepath.Join(checks, tc.script)}, form.args...)...)
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			switch {
+			case err == nil:
+				t.Errorf("%s（%s）应被拒绝（二进制必须显式指定），却通过了", tc.script, form.name)
+			case !errors.As(err, &exitErr) || exitErr.ExitCode() != 2:
+				t.Errorf("%s（%s）应以退出码 2 拒绝（err: %v）\n 输出: %q", tc.script, form.name, err, string(out))
+			case !strings.Contains(string(out), "必须显式指定"):
+				t.Errorf("%s（%s）应说明二进制必须显式指定\n 得到: %q", tc.script, form.name, string(out))
+			}
 		}
 
 		for _, argv := range []struct{ name, arg string }{
