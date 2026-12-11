@@ -1,45 +1,26 @@
 package taskpipeline
 
-// designcheck.go —— 方案断言级事实核查（design-stage-hardening W2.3）与触点 →
-// PlanScope（W2.4）。
+// designcheck.go —— 方案里的触点 → PlanScope（design-stage-hardening W2.4）。
 //
-// designcheck.go — claim-level grounding check of a design doc (W2.3) and
-// touch points → PlanScope (W2.4).
+// designcheck.go — touch points in a design doc → PlanScope (W2.4).
 //
-// 动机：AI 生成的方案约 1/3 断言在需求里找不到依据、包名幻觉率 5.2%-21.7%
-// （R2ABench 2026；USENIX Sec 2025）。散文规则拦不住，只能机械核对：方案里点名的
-// 路径、file:line、Go 符号、Go 模块必须真实存在。确定性、零 LLM；advisory 起步。
+// 这个文件原来还有一半是「方案断言级事实核查」（W2.3）：机械核对方案里点名的路径、
+// file:line、Go 符号、Go 模块是否真实存在。它在 46d33d7d「激进减法——删假阳性检查」
+// 里被有意删除，没有保留下来。这里不提供事实核查。
 //
-// 豁免：同一行带 `new:` 标记的引用是计划新建的文件/依赖，不要求存在。代码围栏内
-// 是示例，不核查。
+// 触点解析沿用当时的两条约定：带 `new:` 标记的引用是计划新建的文件，标记会被去掉；
+// 代码围栏内的行不解析。
 
 import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/MjxUpUp/Forge/internal/checklog"
 )
-
-// CheckNameDesignCheck is the checklog name of the design grounding check.
-//
-// CheckNameDesignCheck 是方案事实核查的 checklog 名。
-const CheckNameDesignCheck checklog.CheckName = "design-check"
 
 // PlanScopeSourceDesign marks a PlanScope parsed from the design artifact's touch points.
 //
 // PlanScopeSourceDesign 标记从 design 产物触点解析出的 PlanScope。
 const PlanScopeSourceDesign = "design"
-
-// DesignCheckFinding is one unresolvable reference in a design doc.
-//
-// DesignCheckFinding 是方案中一条无法落地核实的引用。
-type DesignCheckFinding struct {
-	Kind   string `json:"kind"` // path | line | symbol | module
-	Ref    string `json:"ref"`
-	Line   int    `json:"line"`
-	Detail string `json:"detail"`
-}
 
 var (
 	// backtickRe captures inline code spans.
