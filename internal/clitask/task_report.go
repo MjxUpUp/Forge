@@ -232,7 +232,7 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 		rep.HeldoutRegistered = held
 	}
 	// 价-1c（self-supplied 申辩档）：forge 无法验证的自供文本统一计数——
-	// review self-refresh（--note/--acknowledge-changes 刷新基线）、
+	// review re-review（源码变更后由同一个 reviewer 复审，结论由它自述）、
 	// finding-regression --none 申辩、reset-loop 人工裁决注记。披露不定价，
 	// 验收方据此决定抽查深度。
 	if ssEntries, serr := checklog.LoadForTask(root, state.TaskRef); serr == nil {
