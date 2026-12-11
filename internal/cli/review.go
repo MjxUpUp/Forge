@@ -263,7 +263,8 @@ func shortHash(h string) string {
 // 是可选审查结论文本，持久化到追加的 ReviewRound（task 模式）/ stamp（非 task
 // 模式）与 checklog review-pass 条目——审计留痕记结论而非只记盖章。
 // reviewer（--reviewer）记录评审者 id；首次绑定后，距上次基线有源码变更时仍由它承接
-// reviewer 复审——同一 reviewer 的自证、以及用 --note 刷新基线都会被拒。
+// 复审：带 `--reviewer <同一 id>` 的复审放行（记 WARN re-review），不带 --reviewer 的
+// 裸重盖章被拒——`--note` 不能刷新基线；换人须 --rotate-reviewer --reason 显式留痕。
 // containsString 报告 ss 是否含 s（reviewer 集合的线性判定）。
 func containsString(ss []string, s string) bool {
 	for _, v := range ss {
