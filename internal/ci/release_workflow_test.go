@@ -566,9 +566,11 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 	fakeDir := t.TempDir()
 	fake := filepath.Join(fakeDir, "forge")
 	// 假 forge 的退出码取一个 sh 自己不会用的值，核对时才能区分「是它退出的」
-	// 和「路径不存在（127）」「不可执行（126）」。
+	// 和「路径不存在（127）」「不可执行（126）」。只有 `version` 子命令成功，
+	// 打印一个可识别的版本串——脚本要把它打印出来。
 	const fakeForgeExit = 65
-	if err := os.WriteFile(fake, []byte("#!/usr/bin/env sh\nexit 65\n"), 0755); err != nil {
+	const fakeForgeVersion = "forge version 0.0.0-fake"
+	if err := os.WriteFile(fake, []byte("#!/usr/bin/env sh\nif [ \"$1\" = version ]; then echo '"+fakeForgeVersion+"'; exit 0; fi\nexit 65\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	checks := filepath.Join("..", "..", "scripts", "checks")
@@ -576,6 +578,17 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 		{"red-first-e2e.sh", "red-first-e2e: 实际测试的二进制: "},
 		{"release-smoke.sh", "release-smoke: 实际测试的二进制: "},
 	} {
+		// 不带参数：必须拒绝。脚本过去会退回到 PATH 上的 forge 或 ./forge，
+		// 于是悄悄测到旧版本；现在二进制必须显式指定。
+		noArg := exec.Command(sh, filepath.Join(checks, tc.script))
+		noArg.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		noArgOut, noArgErr := noArg.CombinedOutput()
+		if noArgErr == nil {
+			t.Errorf("%s 不带参数运行应被拒绝（二进制必须显式指定），却通过了", tc.script)
+		} else if !strings.Contains(string(noArgOut), "必须显式指定") {
+			t.Errorf("%s 不带参数运行时应说明二进制必须显式指定\n 得到: %q", tc.script, string(noArgOut))
+		}
+
 		for _, argv := range []struct{ name, arg string }{
 			{"传路径", fake},
 			{"传裸命令名", "forge"},
@@ -599,6 +612,11 @@ func TestBinaryTakingChecksReportBinaryUnderTest(t *testing.T) {
 				continue
 			}
 			reported := strings.TrimPrefix(first, tc.prefix)
+			// 第二行打印被测二进制的版本：只有路径的话，读的人要靠认出路径来判断
+			// 测的是不是预期的那个版本。
+			if !strings.Contains(string(out), fakeForgeVersion) {
+				t.Errorf("%s（%s）应打印被测二进制的版本 %q\n 得到: %q", tc.script, argv.name, fakeForgeVersion, string(out))
+			}
 			if argv.arg != "forge" {
 				// 传路径：脚本原样打印。
 				if reported != argv.arg {
