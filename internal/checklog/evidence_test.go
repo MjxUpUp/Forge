@@ -487,16 +487,17 @@ func TestVerificationChecksIncludeMachineQuestioning(t *testing.T) {
 // 不存在的怀疑。写入这两条记录的代码也注明「这不是失败，也不是证据」。
 func TestBuildEvidenceChain_UncheckedEntriesNotCounted(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		source   EvidenceSource
-		wantDet  int
-		wantWant int
+		name      string
+		source    EvidenceSource
+		wantDet   int
+		wantClaim int
 	}{
 		{"未执行、来源标为确定性", EvidenceDeterministic, 1, 0},
 		{"未执行、来源标为声称", EvidenceAgentClaim, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// 未执行的记录：Checked 为 false（零值，与 taskpipeline 实际写入的一致）。
+			// 未执行的记录：Checked 为 false。taskpipeline 写入时是显式写的 false，
+			// 这里用零值，落盘后形态相同。
 			ec := BuildEvidenceChain([]Entry{
 				{Check: CheckName("acceptance"), Source: EvidenceDeterministic, TaskRef: "t"},
 				{Check: CheckAutoCompile, Source: tc.source, TaskRef: "t"},
@@ -505,8 +506,8 @@ func TestBuildEvidenceChain_UncheckedEntriesNotCounted(t *testing.T) {
 			if ec.Deterministic != tc.wantDet {
 				t.Errorf("Deterministic=%d want %d（未执行的检查不应计入证据）", ec.Deterministic, tc.wantDet)
 			}
-			if ec.AgentClaim != tc.wantWant {
-				t.Errorf("AgentClaim=%d want %d（未执行的检查不是声称）", ec.AgentClaim, tc.wantWant)
+			if ec.AgentClaim != tc.wantClaim {
+				t.Errorf("AgentClaim=%d want %d（未执行的检查不是声称）", ec.AgentClaim, tc.wantClaim)
 			}
 			if got := ec.Strength(); got != Strong {
 				t.Errorf("Strength=%v want Strong（唯一计入的是验收实跑）", got)
