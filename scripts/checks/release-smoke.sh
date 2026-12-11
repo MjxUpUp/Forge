@@ -22,6 +22,8 @@ if [ ! -x "$BIN" ]; then
   echo "release-smoke: 找不到可执行文件: $BIN" >&2
   exit 2
 fi
+# 报告实际测试的二进制：不带参数时这里退回到 ./forge，可能是旧版本。
+echo "release-smoke: 实际测试的二进制: $BIN"
 
 WORK="$(mktemp -d)"
 # Windows 上临时目录偶尔有句柄未释放，清理失败不能把已经通过的 smoke 判成失败。
