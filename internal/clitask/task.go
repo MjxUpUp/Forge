@@ -428,7 +428,14 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 		if !isMainBranch(detected.Branch) {
 			return fmt.Errorf("--branch can only be used on main/master (current: %s)", detected.Branch)
 		}
-		if err := createAndSwitchBranch(root, branchName); err != nil {
+		// 工作树里有未提交的改动时不切分支。git checkout -b 会把这些改动原样带到新分支上，
+		// 使用者以为它们还在 main 上，实际已经跟着切换过去了。任务照常登记在当前分支上
+		// （与在 main 上直接开工是同一种形态），只把「没切」和出路说清楚。要独立分支，
+		// --worktree 在新的工作树里建分支，不动当前检出。
+		if _, dirty := taskpipeline.GitBranchDirty(root); dirty {
+			fmt.Fprintf(cmd.ErrOrStderr(), "⚠ 工作树里有未提交的改动，没有切换分支（--branch 需要干净的工作树）：任务登记在 %s 上，改动留在原处。\n"+
+				"  想要独立分支：先提交或暂存改动后重跑，或用 --worktree 在新的工作树里建分支。\n", detected.Branch)
+		} else if err := createAndSwitchBranch(root, branchName); err != nil {
 			return fmt.Errorf("failed to create branch: %w", err)
 		}
 	}
