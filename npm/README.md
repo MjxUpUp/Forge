@@ -43,6 +43,9 @@ forge **没有宿主层**：不分发宿主插件、不写宿主配置。任务�
 
 ```bash
 forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
+# ↑ --branch 会从 main/master 创建任务分支并【切换当前工作树到它】。
+#   工作树里有未提交的改动时不会切换，任务登记在当前分支上并给出提示。
+#   不想动当前工作树：用 --worktree 在独立的工作树里建分支。
 # AI 完成工作...
 forge task gate task-implement     # ✅ 代码实现（确有代码改动）
 forge task verify-acceptance       # ✅ 实跑验收判据，记录确定性证据
@@ -53,7 +56,7 @@ forge task complete                # 🏁 任务完结（清 active ref）
 forge task report --ref feat/add-login   # 交付单
 ```
 
-门禁之间有时间和活动检查，防止 AI 跳过阶段直接提交。`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。
+`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。任务的完成与否由两道门禁和验收实跑判定， forge 不在门禁之间检查工作节奏。
 
 ### change 证据
 
