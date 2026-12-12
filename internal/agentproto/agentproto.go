@@ -144,18 +144,23 @@ func trimTrailingPunct(tok string) string {
 
 // Check 校验散文对命令树的引用，返回问题清单（空 = 无漂移）。
 //
-// 两类问题：
+// 三类问题：
 //   - 幻影命令：`forge …` 的路径段在树里不存在（命令删了/改名了，散文还在教它）；
+//   - 幻影子命令：只接受子命令的父命令（自己不可运行，如 forge compat）后面跟了一个
+//     不存在的子命令名（`forge compat check`），且这条引用写在反引号里；
 //   - 幽灵 flag：散文里跟随命令的 --flag 在整个树里都不存在。
 //
 // flag 只做**全局**存在性检查，不追究它挂在哪条命令上——散文里一处 flag 常被多种
 // 入口共用，追究归属会造出一堆误报，而误报会让这条检查失去信誉。
 //
-// 覆盖边界（要如实说）：只抓「路径从头就没对上」的引用，即整条命令被删/改名
-// （forge hook … 这类）。已知父命令、只改了子命令名的（forge task gaet → task gate）
-// 会退化成「路径停在父命令、后面当参数」，**不报**——因为参数是位置的、无从与
-// 子命令区分，硬判会造出一堆把 <id>/<title> 当幻影的误报。这条检查不做的事，
-// 靠 TestAnnotationsMatchTree 与 review 兜。
+// 覆盖边界（要如实说）：
+//   - 幻影命令只抓「路径从头就没对上」的引用，即整条命令被删/改名（forge hook … 这类）。
+//   - 子命令名写错的，只在**只接受子命令的父命令**上判、且引用要在反引号里。这类命令
+//     后面的位置不可能是参数，没有歧义。
+//   - 可运行的父命令（如 forge task）后面只改了子命令名的（forge task gaet → task gate）
+//     会退化成「路径停在父命令、后面当参数」，**不报**——参数是位置的，无从与子命令
+//     区分，硬判会把 <id>/<title> 当成幻影。不带反引号的散文同样不报：英文里命令后面
+//     跟介词很常见（run forge compat to compare …）。这部分靠 review 兜。
 func Check(cmds []Command, prose string) []string {
 	byPath := make(map[string]Command, len(cmds))
 	for _, c := range cmds {
@@ -170,8 +175,14 @@ func Check(cmds []Command, prose string) []string {
 
 	var issues []string
 	seen := map[string]bool{}
-	for _, m := range forgeSpan.FindAllStringSubmatch(prose, -1) {
-		span := strings.TrimSpace(m[1])
+	for _, m := range forgeSpan.FindAllStringSubmatchIndex(prose, -1) {
+		span := strings.TrimSpace(prose[m[2]:m[3]])
+		// 引用是否写在反引号里（`forge compat check`）：反引号紧贴在 forge 这个词前面才算
+		// （捕获组从 forge 之后开始，所以要往前数过 "forge " 这 6 个字符）。
+		// 幻影子命令的判定只在反引号里做——不带反引号的英文散文里，命令后面跟一个介词
+		// 很常见（run forge compat to compare …），那不是子命令。
+		forgeStart := m[2] - len("forge ")
+		inBackticks := forgeStart > 0 && prose[forgeStart-1] == '`'
 		// 中文标点常紧贴命令（「跑 forge change agents，然后…」）。先剥掉 token 尾部的
 		// 非命令字符，否则一个逗号就能造出一条幻影命令——误报会让检查失去信誉，而失去
 		// 信誉的检查等于没有。
@@ -213,9 +224,11 @@ func Check(cmds []Command, prose string) []string {
 			continue
 		}
 		// 只接受子命令的父命令（自己不可运行，如 forge compat）后面紧跟的纯命令名样式的词，
-		// 只能是子命令名；它不在子命令里，就是幻影（forge compat check：forge compat 只有
-		// snapshot 与 report）。可运行的命令后面可能是位置参数，不判——分不清（见上方边界说明）。
-		if len(rest) > 0 && byPath[path].SubcommandsOnly && subcommandToken.MatchString(rest[0]) {
+		// 只能是子命令名；它不在子命令里，就是幻影（`forge compat check`：forge compat 只有
+		// snapshot 与 report）。只在反引号里判：不带反引号的英文散文里，命令后面常跟介词
+		// （run forge compat to compare …），那不是子命令。可运行的命令后面可能是位置参数，
+		// 一律不判——分不清（见上方边界说明）。
+		if inBackticks && len(rest) > 0 && byPath[path].SubcommandsOnly && subcommandToken.MatchString(rest[0]) {
 			key := "sub:" + path + " " + rest[0]
 			if !seen[key] {
 				seen[key] = true

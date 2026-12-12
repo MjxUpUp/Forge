@@ -134,8 +134,6 @@ func TestCheckKnownGapSubcommandRename(t *testing.T) {
 	}
 }
 
-// 叶命令后面跟的纯命令名样式的词，只能是子命令名——叶命令没有子命令，所以它是幻影。
-//
 // 只接受子命令的父命令（自己不可运行）后面，位置上只能是子命令名，不会是参数——这是
 // Check 原有边界之内的一个无歧义情形。可运行的命令后面可能是位置参数，仍然不报。
 // 实际例子：docs/design/compat-commitments.md 曾三处写 `forge compat check`，
@@ -157,10 +155,12 @@ func TestCheckCatchesPhantomSubcommandOfParentOnlyCommand(t *testing.T) {
 	}
 }
 
-// 窄规则的边界：只在「只接受子命令」的父命令上判，且只认纯命令名样式的词。
+// 窄规则的边界：只在「只接受子命令」的父命令上判、引用要写在反引号里，
+// 且只认纯命令名样式的词。
 func TestCheckPhantomSubcommandBoundaries(t *testing.T) {
 	cmds := []agentproto.Command{
 		{Path: "task", SubcommandsOnly: true}, {Path: "task gate"}, {Path: "task start"},
+		{Path: "change", SubcommandsOnly: true}, {Path: "change new"},
 		{Path: "version", Flags: []string{"json"}},
 	}
 	for _, tc := range []struct{ name, prose string }{
@@ -182,6 +182,31 @@ func TestCheckPhantomSubcommandBoundaries(t *testing.T) {
 	runnable := []agentproto.Command{{Path: "task"}, {Path: "task gate"}}
 	if issues := agentproto.Check(runnable, "跑 `forge task gaet` 试试"); len(issues) != 0 {
 		t.Errorf("可运行的父命令后面不应判子命令，得到 %v", issues)
+	}
+}
+
+// 不带反引号的英文散文里，命令后面跟介词很常见（run forge compat to compare …）——那不是
+// 子命令，幻影子命令的规则在这里必须不报。这是评审用真实命令树实测出的误报形态：
+// 上一版规则没有「引用要写在反引号里」这道门，会报「幻影子命令：forge compat to」。
+//
+// 只断言幻影子命令这一类：不带反引号的长句里，原有的幻影命令规则本来就会报
+// （整条路径不在树里），那是原有行为，不是这条规则的事。
+func TestCheckPhantomSubcommandNeedsBackticks(t *testing.T) {
+	cmds := []agentproto.Command{{Path: "compat", SubcommandsOnly: true}, {Path: "compat snapshot"}, {Path: "compat report"}}
+	for _, prose := range []string{
+		"run forge compat to compare the surfaces",
+		"see forge change for details",
+		"use forge compat with care",
+	} {
+		for _, is := range agentproto.Check(cmds, prose) {
+			if strings.Contains(is, "幻影子命令") {
+				t.Errorf("%q 不带反引号，不应报幻影子命令，得到：%s", prose, is)
+			}
+		}
+	}
+	// 同样的命令写进反引号里，词又不是子命令——要报。
+	if issues := agentproto.Check(cmds, "`forge compat with`"); len(issues) != 1 || !strings.Contains(issues[0], "幻影子命令") {
+		t.Errorf("反引号里的 forge compat with 应报幻影子命令，得到 %v", issues)
 	}
 }
 
