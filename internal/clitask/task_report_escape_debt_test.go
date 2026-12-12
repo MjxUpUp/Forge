@@ -298,3 +298,26 @@ func TestReportEscapeDebt_RedFirstRecordSurvivesReopen(t *testing.T) {
 		t.Errorf("披露里应写明是哪一种豁免，得到：\n%s", text)
 	}
 }
+
+// 披露判断与写入方（taskpipeline.IsExcusedRedAttempt）同一口径：没有命令的记录不会写出
+// 审计记录，所以也不能拿它来认定「那一行已经披露过」。
+func TestReportEscapeDebt_BlankRunRecordDoesNotCountAsDisclosed(t *testing.T) {
+	dir, taskRef := setupChainTask(t, "")
+	row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, taskRef,
+		"先失败证明已豁免：命令没有跑完（超时，或命令不存在、无法执行）；理由：旧任务；命令：")
+	row.TaskRef = taskRef
+	if err := checklog.Record(dir, row); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+	st.RedAttempts = []tasktypes.RedAttempt{{Run: "  ", Exit: 1,
+		NoTestRan: "命令没有跑完（超时，或命令不存在、无法执行）", TestRanJudged: true}}
+	st.Overrides.RedFirst = "disable"
+	rep, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.EscapeDebt) != 1 {
+		t.Errorf("没有命令的记录压不掉这条债行，应仍有 1 条债行，得到 %q", rep.EscapeDebt)
+	}
+}

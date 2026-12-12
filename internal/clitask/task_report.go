@@ -642,7 +642,7 @@ var escapeDebtText = map[string]string{
 	"goal-contract":      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
 	// red-first 的债行只在「先失败证明」一行没有披露这次豁免时出现（任务用同一个名字
 	// 重开过）。正常情况下那一行已经写了，这里不重复。
-	taskpipeline.EscapeGateRedFirst: "先失败证明已豁免：放行的是没有跑到测试的红记录，不算有效的先失败证明；这次豁免没有出现在上面的「先失败证明」一行里",
+	taskpipeline.EscapeGateRedFirst: "先失败证明已豁免：放行的是没有跑到测试的红记录，不算有效的先失败证明；这次豁免来自同名的上一次任务，没有出现在「先失败证明」一行里",
 	// task-tree-guard 只在门禁这一层拦「任务锚在另一棵工作树上，却在当前目录过门禁」；
 	// 它不检查文件写到哪里（写入拦截那一层早已删除）。措辞按实际行为写。
 	"task-tree-guard": "错树守护经逃生关闭——门禁可能在任务锚定的工作树之外通过，门禁记录可能落在一棵空树上",
@@ -670,7 +670,8 @@ func reportDisclosesRedFirstWaiver(state *taskpipeline.TaskState) bool {
 		return false
 	}
 	for _, r := range state.RedAttempts {
-		if r.Exit != 0 && taskpipeline.RedNeverReachedReason(r) != "" {
+		// 与写入方（taskpipeline.IsExcusedRedAttempt）同一口径：没有命令的记录不会写出审计记录。
+		if strings.TrimSpace(r.Run) != "" && r.Exit != 0 && taskpipeline.RedNeverReachedReason(r) != "" {
 			return true
 		}
 	}
