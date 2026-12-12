@@ -24,6 +24,10 @@ forge init
 
 # 立一个 change（goal / change / acceptance 三份产物）
 forge change new demo
+
+# 提交上面写出的产物（spec/、AGENTS.md、spec/changes/demo/）。
+# 它们是未跟踪的新文件；下面的 task start --branch 需要干净的工作树，只 git add 不提交也不行。
+git add -A && git commit -m "forge init + change demo"
 ```
 
 `forge init` 只写仓库内产物，**不写** `~/.forge`、`~/.claude`、`~/.codex`：
@@ -43,10 +47,12 @@ forge **没有宿主层**：不分发宿主插件、不写宿主配置。任务�
 
 ```bash
 forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
-# ↑ --branch 会从 main/master 创建任务分支并【切换当前工作树到它】。
-#   它需要干净的工作树：有未提交的改动时会拒绝执行（未提交的改动会被一起带到新分支上）。
-#   forge init 写出的 spec/ 与 AGENTS.md 要先进 git。
-#   不想动当前工作树：用 --worktree 在独立的工作树里建分支。
+# ↑ --branch 要求当前在 main/master 上：它从那里创建任务分支，并把当前检出切换到它。
+#   它需要干净的工作树：有未提交的改动（含未跟踪的新文件）时会拒绝执行——
+#   否则这些改动会被一起带到新分支上。先把它们提交（git add -A && git commit），
+#   只暂存不提交也会被拒绝。
+#   不想动当前检出：去掉 --branch，改用 --worktree 在独立的工作树里建分支
+#   （--worktree 不能与 --branch 同用；带 --change / --goal-file 时要先把契约文件提交）。
 # AI 完成工作...
 forge task gate task-implement     # ✅ 代码实现（确有代码改动）
 forge task verify-acceptance       # ✅ 实跑验收判据，记录确定性证据
@@ -57,7 +63,7 @@ forge task complete                # 🏁 任务完结（清 active ref）
 forge task report --ref feat/add-login   # 交付单
 ```
 
-`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。任务的完成与否由两道门禁和验收实跑判定， forge 不在门禁之间检查工作节奏。
+`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。任务的完成与否由两道门禁和验收实跑判定，forge 不在门禁之间检查工作节奏。
 
 ### change 证据
 
@@ -93,7 +99,7 @@ forge change verify demo       # 实跑判据并封印证据到 evidence/<UTC>/
 | `forge impact` | 看改动影响面（哪些文档、哪些源码同目录没有测试） |
 | `forge docs <lint\|closure>` | 文档结构闸 / 命令面与活文档漂移闸 |
 | `forge test <ledger\|record\|probe>` | 测试账本（四态）、导入 go test -json 记录、增量变异探针 |
-| `forge compat <snapshot\|check>` | 兼容快照盘点与比对 |
+| `forge compat <snapshot\|report>` | 兼容快照盘点与比对 |
 | `forge version` / `forge next` / `forge on` / `forge off` / `forge review` | 版本、下一步、接管开/关、评审记录（完整表见 docs/reference/cli.md） |
 
 ### 任务管理
