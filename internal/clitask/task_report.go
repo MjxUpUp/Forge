@@ -660,7 +660,8 @@ var escapeNoDebt = map[string]string{
 }
 
 // reportDisclosesRedFirstWaiver 报告交付单的「先失败证明」一行会不会写出 red-first 的豁免。
-// 条件与那一行的拼装一致：任务有没跑到测试的红记录，并且设置了豁免。
+// 条件与那一行的拼装一致：任务设置了豁免，并且有没跑到测试、且带有命令的红记录
+// （与写入方 taskpipeline.IsExcusedRedAttempt 同口径）。
 //
 // red-first 的逃生记录写进审计记录之后就一直留着，而那一行是按任务当前的状态拼的。
 // 任务用同一个名字中止后重开时，新状态里没有那些红记录，那一行就不会提豁免——
