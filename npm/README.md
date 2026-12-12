@@ -26,7 +26,8 @@ forge init
 forge change new demo
 
 # 提交上面写出的产物（spec/、AGENTS.md、spec/changes/demo/）。
-# 它们是未跟踪的新文件；下面的 task start --branch 需要干净的工作树，只 git add 不提交也不行。
+# 它们是新建的文件，或对已有 AGENTS.md / CLAUDE.md 的改动（git add -A 也会一并提交你现有的其它未提交改动）；
+# 下面的 task start --branch 需要干净的工作树，只 git add 不提交也不行。
 git add -A && git commit -m "forge init + change demo"
 ```
 
@@ -52,11 +53,11 @@ forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
 #   否则这些改动会被一起带到新分支上。先把它们提交（git add -A && git commit），
 #   只暂存不提交也会被拒绝。
 #   不想动当前检出：去掉 --branch，改用 --worktree 在独立的工作树里建分支
-#   （--worktree 不能与 --branch 同用；带 --change / --goal-file 时要先把契约文件提交）。
+#   （--worktree 不能与 --branch 同用；带 --change / --goal-file 时要先把契约文件提交到 main/master，或 --base 指定的基线）。
 # AI 完成工作...
 forge task gate task-implement     # ✅ 代码实现（确有代码改动）
 forge task verify-acceptance       # ✅ 实跑验收判据，记录确定性证据
-git commit -am "..."               # 提交后再评审
+git add -A && git commit -m "..."  # 提交后再评审（-am 不会带上新建的文件）
 forge review pass --reviewer r1 --criteria-reviewed 1
 forge task gate task-complete      # ✅ 完成确认（review pass 硬前置）
 forge task complete                # 🏁 任务完结（清 active ref）
