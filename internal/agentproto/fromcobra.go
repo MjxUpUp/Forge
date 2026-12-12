@@ -32,7 +32,7 @@ func FromCobra(root *cobra.Command) []Command {
 			flags = append(flags, f.Name)
 		})
 		sort.Strings(flags)
-		out = append(out, Command{Path: path, Flags: flags})
+		out = append(out, Command{Path: path, Flags: flags, SubcommandsOnly: !cmd.Runnable()})
 		for _, sub := range cmd.Commands() {
 			if sub.Name() == "help" || sub.Hidden {
 				continue
