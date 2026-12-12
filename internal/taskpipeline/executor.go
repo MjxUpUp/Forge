@@ -435,7 +435,8 @@ const goalContractBlockedDecl = "（该门禁首发即 blocked，依据见 docs/
 
 // goalContractEscapeHint 只用在确实接受豁免的两处拒绝（契约被改动、读不到）上。
 // 「契约路径不合法」不接受豁免，不能带这段——照着它去设置豁免只会被同一句话再拒绝一次。
-const goalContractEscapeHint = "；确需保留改过的目标时，用 `forge task override --ref <任务> --goal-contract disable --reason \"<原因>\"` 豁免" +
+// 措辞要同时贴合两种情形：文件被改，和文件被删或移走——后者谈不上「保留改过的目标」。
+const goalContractEscapeHint = "；目标确实是有意改动的，用 `forge task override --ref <任务> --goal-contract disable --reason \"<原因>\"` 豁免" +
 	"（必须写理由；理由进审计记录和交付单；证据强度封顶为 Weak，重证据任务按证据缩放豁免）"
 
 // checkGoalContract 校验任务启动时钉住的 goal 契约没有被改过（task-goal-contract）。

@@ -176,28 +176,54 @@ func TestGoalContract_EscapeAndBlockedWording(t *testing.T) {
 
 // 评审指出的缺口，逐项钉住：路径不合法分支、证据强度封顶、逃生记录的元数据。
 func TestGoalContract_ReviewGaps(t *testing.T) {
-	t.Run("路径不合法：有声明、写明没有豁免、设了豁免也照样拒绝", func(t *testing.T) {
-		root := t.TempDir()
-		for _, tc := range []struct {
-			name      string
-			overrides tasktypes.TaskOverrides
+	t.Run("路径不合法：四种形态都拒绝，设了豁免也不放行、不留逃生记录", func(t *testing.T) {
+		// 绝对路径按平台构造：Windows 上不带盘符的 \x.md 不算 IsAbs。
+		absPath := filepath.ToSlash(filepath.Join(os.TempDir(), "outside.md"))
+		if !filepath.IsAbs(absPath) {
+			t.Fatalf("测试前提不成立：%q 不是绝对路径", absPath)
+		}
+		paths := []struct{ name, path string }{
+			{"直接越界", "../outside.md"},
+			{"化简后才越界", "spec/../../outside.md"},
+			{"恰好是上级目录", ".."},
+			{"绝对路径", absPath},
+		}
+		overrides := []struct {
+			name string
+			o    tasktypes.TaskOverrides
 		}{
 			{"没有豁免", tasktypes.TaskOverrides{}},
 			{"设置了豁免", tasktypes.TaskOverrides{GoalContract: "disable", GoalContractReason: "r"}},
-		} {
-			state := &TaskState{TaskRef: "feat/bad-path", Overrides: tc.overrides,
-				GoalContract: &tasktypes.GoalContract{Path: "../outside.md", SHA256: "x"}}
-			block := checkGoalContract(root, state)
-			if block == nil {
-				t.Fatalf("%s：路径不合法应阻断，却通过了", tc.name)
-			}
-			for _, want := range []string{"首发即 blocked", "没有豁免"} {
-				if !strings.Contains(block.Message, want) {
-					t.Errorf("%s：拒绝文案应包含 %q\n 得到: %q", tc.name, want, block.Message)
-				}
-			}
-			if strings.Contains(block.Message, "--goal-contract disable") {
-				t.Errorf("%s：这一处不接受豁免，文案不应让人去设置豁免\n 得到: %q", tc.name, block.Message)
+		}
+		for _, p := range paths {
+			for _, ov := range overrides {
+				t.Run(p.name+"，"+ov.name, func(t *testing.T) {
+					root := t.TempDir()
+					state := &TaskState{TaskRef: "feat/bad-path", Overrides: ov.o,
+						GoalContract: &tasktypes.GoalContract{Path: p.path, SHA256: "x"}}
+					block := checkGoalContract(root, state)
+					if block == nil {
+						t.Fatal("路径不合法应阻断，却通过了")
+					}
+					for _, want := range []string{"首发即 blocked", "没有豁免"} {
+						if !strings.Contains(block.Message, want) {
+							t.Errorf("拒绝文案应包含 %q\n 得到: %q", want, block.Message)
+						}
+					}
+					if strings.Contains(block.Message, "--goal-contract disable") {
+						t.Errorf("这一处不接受豁免，文案不应让人去设置豁免\n 得到: %q", block.Message)
+					}
+					// 没有逃生舱记录，说明是在路径检查处被拒绝的，而不是落进「读不到」分支后被豁免放行。
+					entries, err := checklog.LoadForTask(root, state.TaskRef)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, e := range entries {
+						if e.Check == checklog.CheckEscapeHatch {
+							t.Fatalf("路径不合法不接受豁免，不应留下逃生舱记录：%q", e.Detail)
+						}
+					}
+				})
 			}
 		}
 	})

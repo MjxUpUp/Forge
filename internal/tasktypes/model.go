@@ -214,8 +214,9 @@ type TaskOverrides struct {
 	// 设置时必须写理由（RedFirstReason），理由进审计记录和交付单。
 	RedFirst       string `json:"red_first,omitempty"`
 	RedFirstReason string `json:"red_first_reason,omitempty"`
-	// GoalContract 为 "disable" 时，task-implement 不再因为 goal 契约在任务启动后被改动或
-	// 读不到而拒绝。设置时必须写理由（GoalContractReason），理由进审计记录和交付单。
+	// GoalContract 为 "disable" 且 GoalContractReason 去掉首尾空白后非空时，task-implement 不再因为
+	// goal 契约在任务启动后被改动或读不到而拒绝——只有标志、没有理由的豁免不生效
+	// （taskpipeline.GoalContractOverridden）。理由进审计记录和交付单。
 	// 与 RedFirst 一样只看 per-task Overrides，不支持环境变量。
 	GoalContract       string `json:"goal_contract,omitempty"`
 	GoalContractReason string `json:"goal_contract_reason,omitempty"`

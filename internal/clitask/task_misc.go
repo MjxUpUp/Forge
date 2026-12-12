@@ -414,7 +414,9 @@ func describeOverrides(o taskpipeline.TaskOverrides) string {
 		if r := strings.TrimSpace(o.GoalContractReason); r != "" {
 			parts = append(parts, "goal-contract=disable（理由："+r+"）")
 		} else {
-			parts = append(parts, "goal-contract=disable")
+			// 判定要求理由非空（taskpipeline.GoalContractOverridden）：只有标志的状态没有生效，
+			// 显示不能让人以为已经豁免。命令行设不出这种状态，只有手改任务状态才会出现。
+			parts = append(parts, "goal-contract=disable（缺理由，未生效）")
 		}
 	}
 	if len(parts) == 0 {
