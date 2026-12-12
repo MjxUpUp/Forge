@@ -133,3 +133,97 @@ func TestCheckKnownGapSubcommandRename(t *testing.T) {
 		t.Fatalf("边界变了：现在是 %v", issues)
 	}
 }
+
+// 只接受子命令的父命令（自己不可运行）后面，位置上只能是子命令名，不会是参数——这是
+// Check 原有边界之内的一个无歧义情形。可运行的命令后面可能是位置参数，仍然不报。
+// 实际例子：docs/design/compat-commitments.md 曾三处写 `forge compat check`，
+// 而 forge compat 只有 snapshot 与 report 两个子命令。
+func TestCheckCatchesPhantomSubcommandOfParentOnlyCommand(t *testing.T) {
+	cmds := []agentproto.Command{{Path: "compat", SubcommandsOnly: true}, {Path: "compat snapshot"}, {Path: "compat report", Flags: []string{"base"}}}
+	issues := agentproto.Check(cmds, "机械执法点：`forge compat snapshot` / `forge compat check`")
+	if len(issues) != 1 {
+		t.Fatalf("应恰好报出 forge compat check 这一处幻影子命令，得到 %d 处：%v", len(issues), issues)
+	}
+	if !strings.Contains(issues[0], "compat check") {
+		t.Fatalf("报出的不是 forge compat check：%q", issues[0])
+	}
+	// 写对了的引用不报。
+	for _, ok := range []string{"`forge compat snapshot` / `forge compat report --base <ref>`", "`forge compat snapshot`"} {
+		if issues := agentproto.Check(cmds, ok); len(issues) != 0 {
+			t.Errorf("正确的引用 %q 不应报问题，得到 %v", ok, issues)
+		}
+	}
+}
+
+// 窄规则的边界：只在「只接受子命令」的父命令上判、引用要写在反引号里，
+// 且只认纯命令名样式的词。
+func TestCheckPhantomSubcommandBoundaries(t *testing.T) {
+	cmds := []agentproto.Command{
+		{Path: "task", SubcommandsOnly: true}, {Path: "task gate"}, {Path: "task start"},
+		{Path: "change", SubcommandsOnly: true}, {Path: "change new"},
+		{Path: "version", Flags: []string{"json"}},
+	}
+	for _, tc := range []struct{ name, prose string }{
+		// 可运行的命令后面可能是位置参数，分不清，不报（原有边界）。
+		{"可运行的命令后面不报", "跑 `forge version latest` 试试"},
+		// 占位符、带数字的词、flag 都不是纯命令名样式。
+		{"带数字的参数不报", "`forge task v2`"},
+		{"带尖括号的参数不报", "`forge task <子命令>`"},
+		{"flag 不报", "`forge version --json`"},
+		{"子命令存在时不报", "`forge task gate task-complete`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if issues := agentproto.Check(cmds, tc.prose); len(issues) != 0 {
+				t.Errorf("%q 不应报问题，得到 %v", tc.prose, issues)
+			}
+		})
+	}
+	// 可运行且没有声明「只接受子命令」的父命令：即使词不在子命令里也不报（原有边界不变）。
+	runnable := []agentproto.Command{{Path: "task"}, {Path: "task gate"}}
+	if issues := agentproto.Check(runnable, "跑 `forge task gaet` 试试"); len(issues) != 0 {
+		t.Errorf("可运行的父命令后面不应判子命令，得到 %v", issues)
+	}
+}
+
+// 不带反引号的英文散文里，命令后面跟介词很常见（run forge compat to compare …）——那不是
+// 子命令，幻影子命令的规则在这里必须不报。这是评审用真实命令树实测出的误报形态：
+// 上一版规则没有「引用要写在反引号里」这道门，会报「幻影子命令：forge compat to」。
+//
+// 只断言幻影子命令这一类：不带反引号的长句里，原有的幻影命令规则本来就会报
+// （整条路径不在树里），那是原有行为，不是这条规则的事。
+func TestCheckPhantomSubcommandNeedsBackticks(t *testing.T) {
+	cmds := []agentproto.Command{{Path: "compat", SubcommandsOnly: true}, {Path: "compat snapshot"}, {Path: "compat report"}}
+	for _, prose := range []string{
+		"run forge compat to compare the surfaces",
+		"see forge change for details",
+		"use forge compat with care",
+	} {
+		for _, is := range agentproto.Check(cmds, prose) {
+			if strings.Contains(is, "幻影子命令") {
+				t.Errorf("%q 不带反引号，不应报幻影子命令，得到：%s", prose, is)
+			}
+		}
+	}
+	// 同样的命令写进反引号里，词又不是子命令——要报。
+	if issues := agentproto.Check(cmds, "`forge compat with`"); len(issues) != 1 || !strings.Contains(issues[0], "幻影子命令") {
+		t.Errorf("反引号里的 forge compat with 应报幻影子命令，得到 %v", issues)
+	}
+}
+
+// SubcommandsOnly 必须来自命令定义本身（自己不可运行 = 只接受子命令）。上一条检查靠它
+// 区分子命令与位置参数；它填错了整条规则就成了虚设。用真实的命令树核对：
+// forge compat 只接受子命令，forge version 可以直接运行。
+func TestFromCobraMarksSubcommandsOnly(t *testing.T) {
+	byPath := map[string]agentproto.Command{}
+	for _, c := range tree(t) {
+		byPath[c.Path] = c
+	}
+	if !byPath["compat"].SubcommandsOnly {
+		t.Error("forge compat 自己不可运行、只接受子命令，应标为 SubcommandsOnly")
+	}
+	for _, p := range []string{"compat snapshot", "compat report", "version"} {
+		if byPath[p].SubcommandsOnly {
+			t.Errorf("forge %s 可以直接运行，不应标为 SubcommandsOnly", p)
+		}
+	}
+}
