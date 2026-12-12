@@ -15,6 +15,7 @@ import (
 
 	"github.com/MjxUpUp/Forge/internal/checklog"
 	"github.com/MjxUpUp/Forge/internal/taskpipeline"
+	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
 // TestReportEscapeDebt_HeldOut 是这个任务的先失败判据，刻意不拆子用例：
@@ -124,6 +125,15 @@ func TestReportEscapeDebt_Exempt(t *testing.T) {
 				t.Fatal(err)
 			}
 			st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+			// 正常路径：任务确实带着没跑到测试的红记录和豁免设置，「先失败证明」一行会披露
+			// 这次豁免。任务重开后的情形（没有红记录）见
+			// TestReportEscapeDebt_RedFirstRecordSurvivesReopen，那时要产债行。
+			if tc.inventory == taskpipeline.EscapeGateRedFirst {
+				st.RedAttempts = []tasktypes.RedAttempt{{Run: "go test ./old", Exit: 1,
+					NoTestRan: "go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试", TestRanJudged: true}}
+				st.Overrides.RedFirst = "disable"
+				st.Overrides.RedFirstReason = "旧任务开工于规则收紧之前"
+			}
 			rep, err := buildTaskReport(dir, st)
 			if err != nil {
 				t.Fatal(err)
@@ -254,4 +264,37 @@ func currentEscapeGateWriters(t *testing.T) map[string]string {
 		}
 	}
 	return gates
+}
+
+// red-first 的逃生记录写进审计记录之后就一直留着，而「先失败证明」那一行是按任务
+// 【当前】的状态拼的。任务用同一个名字中止后重开时，新状态里没有红记录，那一行就不会
+// 提豁免——如果债行又按门禁名一律略过，这次豁免就从交付单上整个消失了。
+//
+// TestReportEscapeDebt_RedFirstRecordSurvivesReopen 是这个任务的先失败判据，刻意不拆子用例：
+// 登记的判据靠输出里的「--- PASS: <本函数名> (」判定，子用例的名字以它为前缀。
+func TestReportEscapeDebt_RedFirstRecordSurvivesReopen(t *testing.T) {
+	dir, taskRef := setupChainTask(t, "")
+	// 上一次同名任务留下的豁免记录。文字取自写入方的格式（internal/clitask/task_redfirst.go）。
+	row := checklog.EscapeHatchEntry(taskpipeline.EscapeGateRedFirst, checklog.EscapeReasonOverride, taskRef,
+		"先失败证明已豁免：go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试；理由：旧任务开工于规则收紧之前；命令：go test ./...")
+	row.TaskRef = taskRef
+	if err := checklog.Record(dir, row); err != nil {
+		t.Fatal(err)
+	}
+	// 当前任务状态：没有红记录、没有豁免设置（重开后的样子）。
+	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+	rep, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := renderTaskReport(rep)
+	if !strings.Contains(text, "red-first×1") {
+		t.Fatalf("审计记录里的豁免应至少进库存，得到：\n%s", text)
+	}
+	if !strings.Contains(text, "逃生债 [red-first×1]") {
+		t.Errorf("任务重开后「先失败证明」一行不再提这次豁免，交付单必须用逃生债行披露它，得到：\n%s", text)
+	}
+	if !strings.Contains(text, "先失败证明已豁免") {
+		t.Errorf("披露里应写明是哪一种豁免，得到：\n%s", text)
+	}
 }

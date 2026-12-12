@@ -195,9 +195,16 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 				g = "(legacy)"
 			}
 			escapes[g]++
-			// 节奏门禁的逃生、以及 escapeNoDebt 里列明的门禁只进库存；其余每条都要有债行。
-			if _, exempt := escapeNoDebt[g]; exempt || checklog.IsRhythmEscape(e) {
+			// 哪些逃生只进库存、不产债行：节奏门禁的逃生；escapeNoDebt 里列明的门禁，
+			// 但免除的条件必须真的成立——red-first 只有在「先失败证明」一行确实披露了
+			// 这次豁免时才免（见 reportDisclosesRedFirstWaiver）。
+			if checklog.IsRhythmEscape(e) {
 				continue
+			}
+			if _, exempt := escapeNoDebt[g]; exempt {
+				if g != taskpipeline.EscapeGateRedFirst || reportDisclosesRedFirstWaiver(state) {
+					continue
+				}
 			}
 			debts[g]++
 		}
@@ -633,6 +640,9 @@ var escapeDebtText = map[string]string{
 	"held-out":           "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知",
 	"finding-regression": "finding 的修复无回归测试（--none 申辩）——修复未自证",
 	"goal-contract":      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
+	// red-first 的债行只在「先失败证明」一行没有披露这次豁免时出现（任务用同一个名字
+	// 重开过）。正常情况下那一行已经写了，这里不重复。
+	taskpipeline.EscapeGateRedFirst: "先失败证明已豁免：放行的是没有跑到测试的红记录，不算有效的先失败证明；这次豁免没有出现在上面的「先失败证明」一行里",
 	// task-tree-guard 只在门禁这一层拦「任务锚在另一棵工作树上，却在当前目录过门禁」；
 	// 它不检查文件写到哪里（写入拦截那一层早已删除）。措辞按实际行为写。
 	"task-tree-guard": "错树守护经逃生关闭——门禁可能在任务锚定的工作树之外通过，门禁记录可能落在一棵空树上",
@@ -642,9 +652,29 @@ var escapeDebtText = map[string]string{
 }
 
 // escapeNoDebt 是刻意不产债行的门禁及原因。它们仍然进库存。
+// red-first 的免除是有条件的：只有「先失败证明」一行确实披露了这次豁免时才免，
+// 见 reportDisclosesRedFirstWaiver。
 var escapeNoDebt = map[string]string{
-	"work-activity": "节奏门禁：不替代任何验证声明",
-	"red-first":     "已由「先失败证明」一行披露（已豁免的记录不算有效的先失败证明）",
+	"work-activity":                 "节奏门禁：不替代任何验证声明",
+	taskpipeline.EscapeGateRedFirst: "已由「先失败证明」一行披露（已豁免的记录不算有效的先失败证明）",
+}
+
+// reportDisclosesRedFirstWaiver 报告交付单的「先失败证明」一行会不会写出 red-first 的豁免。
+// 条件与那一行的拼装一致：任务有没跑到测试的红记录，并且设置了豁免。
+//
+// red-first 的逃生记录写进审计记录之后就一直留着，而那一行是按任务当前的状态拼的。
+// 任务用同一个名字中止后重开时，新状态里没有那些红记录，那一行就不会提豁免——
+// 这时债行不能按门禁名一律略过，否则这次豁免会从交付单上整个消失。
+func reportDisclosesRedFirstWaiver(state *taskpipeline.TaskState) bool {
+	if !taskpipeline.RedFirstOverridden(state.Overrides) {
+		return false
+	}
+	for _, r := range state.RedAttempts {
+		if r.Exit != 0 && taskpipeline.RedNeverReachedReason(r) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // retiredEscapeDebtText 是对应门禁已删除的写入方的说明，只为读旧数据保留：
