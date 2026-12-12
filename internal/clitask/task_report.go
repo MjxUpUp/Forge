@@ -633,8 +633,12 @@ var escapeDebtText = map[string]string{
 	"held-out":           "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知",
 	"finding-regression": "finding 的修复无回归测试（--none 申辩）——修复未自证",
 	"goal-contract":      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
-	"task-tree-guard":    "错树写入守护经逃生关闭——这期间的写入没有核对过是否落在别的任务的工作树",
-	"gate-push":          "推送边界门禁经逃生跳过——未提交变更、cheat-scan、未消解的阻断都没在推送时复核",
+	// task-tree-guard 只在门禁这一层拦「任务锚在另一棵工作树上，却在当前目录过门禁」；
+	// 它不检查文件写到哪里（写入拦截那一层早已删除）。措辞按实际行为写。
+	"task-tree-guard": "错树守护经逃生关闭——门禁可能在任务锚定的工作树之外通过，门禁记录可能落在一棵空树上",
+	// gate-push 的记录不带任务 ref（internal/taskpipeline/pushgate.go），目前到不了任何任务的
+	// 交付单；留着是为了对账完整，写入方哪天带上 ref 就能用上。
+	"gate-push": "推送边界门禁经逃生跳过——未提交变更、cheat-scan、未消解的阻断都没在推送时复核",
 }
 
 // escapeNoDebt 是刻意不产债行的门禁及原因。它们仍然进库存。
@@ -646,12 +650,13 @@ var escapeNoDebt = map[string]string{
 // retiredEscapeDebtText 是对应门禁已删除的写入方的说明，只为读旧数据保留：
 // 归档的 checklog 里还有这些门禁的记录，老的交付单仍要能说出它们免掉过什么。
 var retiredEscapeDebtText = map[string]string{
-	"unused-gate":    "internal/ 零引用导出未核查——实现了但没接线的代码经逃生进了交付",
-	"test-coverage":  "改动源码的测试配对未核查——假绿面经逃生未检验",
-	"artifact-chain": "产物链漂移/审批执法经逃生跳过——考卷围栏与 spec 审批未核查",
-	"doc-gate":       "文档 L1/L2 回检经逃生跳过——文档质量未核查",
-	"hazard-pending": "高危拦截悬账经逃生交付——存在未经人工确认的危险操作",
-	"mutation-gate":  "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）",
+	"skill-decisions": "改 SKILL.md 须记决策的检查经逃生跳过——决策记录未核查（检查已删除）",
+	"unused-gate":     "internal/ 零引用导出未核查——实现了但没接线的代码经逃生进了交付",
+	"test-coverage":   "改动源码的测试配对未核查——假绿面经逃生未检验",
+	"artifact-chain":  "产物链漂移/审批执法经逃生跳过——考卷围栏与 spec 审批未核查",
+	"doc-gate":        "文档 L1/L2 回检经逃生跳过——文档质量未核查",
+	"hazard-pending":  "高危拦截悬账经逃生交付——存在未经人工确认的危险操作",
+	"mutation-gate":   "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）",
 }
 
 // escapeDebtDesc 返回一条逃生债的说明。没有登记说明的门禁给一条通用说明，不静默略过：

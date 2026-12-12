@@ -66,8 +66,10 @@ func TestReportEscapeDebt_UnknownGateIsNotSilent(t *testing.T) {
 	}
 }
 
-// 错树写入守护的逃生由真实写入方写出（每会话每任务至多一条）。它是安全类守护，
-// 关掉之后这期间的写入没有核对过目标工作树——交付单必须说出来。
+// 错树守护的逃生由真实写入方写出（每会话每任务至多一条）。这个守护只在门禁这一层拦
+// 「任务锚在另一棵工作树上，却在当前目录过门禁」，不检查文件写到哪里。关掉之后门禁
+// 可能在任务锚定的工作树之外通过——交付单要如实说出这一件事，不能说成「写入没有核对」
+// （写入拦截那一层早已删除，那样说会让验收方以为有别的检查替它守着）。
 func TestReportEscapeDebt_TreeGuard(t *testing.T) {
 	dir, taskRef := setupChainTask(t, "")
 	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
@@ -81,10 +83,13 @@ func TestReportEscapeDebt_TreeGuard(t *testing.T) {
 		t.Fatalf("真实写入方应写出一条 task-tree-guard 的逃生记录，库存 %v", rep.Escapes)
 	}
 	text := renderTaskReport(rep)
-	for _, want := range []string{"[task-tree-guard×1]", "错树"} {
+	for _, want := range []string{"[task-tree-guard×1]", "门禁可能在任务锚定的工作树之外通过"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("错树守护的逃生应在未验证面有说明行，缺 %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "写入没有核对") {
+		t.Errorf("错树守护不检查文件写到哪里，说明里不能这样写：\n%s", text)
 	}
 }
 
@@ -165,6 +170,11 @@ var (
 	reEscapeEntryLiteral = regexp.MustCompile(`EscapeHatchEntry\(\s*"([^"]+)"`)
 	// 经助手构造，门禁名是常量：EscapeHatchEntry(pkg.EscapeGateX, …)。
 	reEscapeEntryConst = regexp.MustCompile(`EscapeHatchEntry\(\s*[\w.]*\b(EscapeGate\w+)`)
+	// 任何 EscapeHatchEntry( 调用，不看首参的写法：用来核对上面两条有没有漏掉调用点。
+	// 不含函数定义本身（func EscapeHatchEntry(…）。
+	reEscapeEntryCall = regexp.MustCompile(`EscapeHatchEntry\(`)
+	// 函数定义那一行，从调用计数里扣掉。
+	reEscapeEntryDef = regexp.MustCompile(`func EscapeHatchEntry\(`)
 	// 常量的声明：EscapeGateX = "…"。
 	reEscapeGateConst = regexp.MustCompile(`\b(EscapeGate\w+)\s*=\s*"([^"]+)"`)
 )
@@ -222,10 +232,19 @@ func currentEscapeGateWriters(t *testing.T) map[string]string {
 		for _, m := range reEscapeGateLiteral.FindAllStringSubmatch(body, -1) {
 			add(m[1], rel)
 		}
-		for _, m := range reEscapeEntryLiteral.FindAllStringSubmatch(body, -1) {
+		// 每一个 EscapeHatchEntry( 调用点的首参都必须被认出来——字面量，或解析得到的常量。
+		// 首参是类型转换、变量等写法时（历史上出现过 string(SomeCheck)），静默跳过会让这个
+		// 写入方从对账里消失，守护就成了虚设；所以认不出就报错。
+		lit := reEscapeEntryLiteral.FindAllStringSubmatch(body, -1)
+		konst := reEscapeEntryConst.FindAllStringSubmatch(body, -1)
+		calls := len(reEscapeEntryCall.FindAllString(body, -1)) - len(reEscapeEntryDef.FindAllString(body, -1))
+		if calls != len(lit)+len(konst) {
+			t.Errorf("%s 有 %d 处 EscapeHatchEntry( 调用，但只有 %d 处认得出首参——请把首参写成字面量或 EscapeGate* 常量", rel, calls, len(lit)+len(konst))
+		}
+		for _, m := range lit {
 			add(m[1], rel)
 		}
-		for _, m := range reEscapeEntryConst.FindAllStringSubmatch(body, -1) {
+		for _, m := range konst {
 			gate, ok := consts[m[1]]
 			if !ok {
 				t.Errorf("%s 用常量 %s 写逃生记录，但找不到它的声明", rel, m[1])
