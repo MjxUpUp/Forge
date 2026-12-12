@@ -467,7 +467,8 @@ func checkGoalContract(root string, state *TaskState) *ExecuteResult {
 
 	abs := filepath.Join(root, filepath.FromSlash(state.GoalContract.Path))
 	// 状态文件里的路径是启动时校验过的相对路径；但 state 可以被历史版本/手改写坏，
-	// 读之前再守一次，绝不让契约读取跑到仓库外。
+	// 读之前再守一次：路径化简后不得落在仓库外。只看路径字符串，不解析符号链接——
+	// 启动后把契约文件换成指向仓外的链接，这里拦不住（读到的内容只用来算哈希、显示前缀）。
 	if clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(state.GoalContract.Path))); filepath.IsAbs(state.GoalContract.Path) ||
 		clean == ".." || strings.HasPrefix(clean, "../") {
 		// 路径不合法说明任务状态被改坏了，不是目标被修订：出口是重开任务，这一处没有豁免。

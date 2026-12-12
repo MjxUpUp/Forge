@@ -213,7 +213,7 @@ func TestGoalContract_ReviewGaps(t *testing.T) {
 					if strings.Contains(block.Message, "--goal-contract disable") {
 						t.Errorf("这一处不接受豁免，文案不应让人去设置豁免\n 得到: %q", block.Message)
 					}
-					// 没有逃生舱记录，说明是在路径检查处被拒绝的，而不是落进「读不到」分支后被豁免放行。
+					// 这一处不接受豁免：拒绝的同时不应留下逃生舱记录。
 					entries, err := checklog.LoadForTask(root, state.TaskRef)
 					if err != nil {
 						t.Fatal(err)
@@ -225,6 +225,21 @@ func TestGoalContract_ReviewGaps(t *testing.T) {
 					}
 				})
 			}
+		}
+	})
+
+	// 反方向：守卫看的是化简后的结果，仓内含 .. 的合法路径不能被误拒。
+	t.Run("仓内含 .. 的路径不算不合法", func(t *testing.T) {
+		root := t.TempDir()
+		rel := writeGoal(t, root, "## Objective\n\nx\n")
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &TaskState{TaskRef: "feat/dots",
+			GoalContract: &tasktypes.GoalContract{Path: "spec/changes/unused/../demo/goal.md", SHA256: GoalHashForTest(raw)}}
+		if block := checkGoalContract(root, state); block != nil {
+			t.Fatalf("化简后仍在仓内的路径不应被当成不合法，actual: %+v", block)
 		}
 	})
 
