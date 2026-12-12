@@ -44,7 +44,8 @@ forge **没有宿主层**：不分发宿主插件、不写宿主配置。任务�
 ```bash
 forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
 # ↑ --branch 会从 main/master 创建任务分支并【切换当前工作树到它】。
-#   工作树里有未提交的改动时不会切换，任务登记在当前分支上并给出提示。
+#   它需要干净的工作树：有未提交的改动时会拒绝执行（未提交的改动会被一起带到新分支上）。
+#   forge init 写出的 spec/ 与 AGENTS.md 要先进 git。
 #   不想动当前工作树：用 --worktree 在独立的工作树里建分支。
 # AI 完成工作...
 forge task gate task-implement     # ✅ 代码实现（确有代码改动）
