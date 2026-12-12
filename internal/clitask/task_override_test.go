@@ -1,10 +1,8 @@
 package clitask
 
-// task_override_test.go — describeOverrides 单元测试。覆盖 B 组件新增的 skill-decisions 分支
-// + 三 flag 对称（work-activity/test-coverage/skill-decisions）+ 空状态。CLI flag→state.Overrides
-// 映射（task.go runTaskOverride 的 case 块）的端到端生效由 executor 集成测试
-// TestTaskVerify_SkillDecisionsGuardrail_EscapeHatchBypasses（state.Overrides.SkillDecisions="disable"
-// → 不阻断 + 落 CheckEscapeHatch）守护。
+// task_override_test.go — describeOverrides 单元测试：skill-decisions 的显示、空状态，以及
+// 已删除门禁的开关不再被显示成有效的逃生舱。CLI flag→state.Overrides 映射的端到端行为、
+// 以及哪些开关已没有效果，见 task_override_honesty_test.go。
 
 import (
 	"strings"
@@ -20,16 +18,23 @@ func TestDescribeOverrides_SkillDecisions(t *testing.T) {
 	}
 }
 
-func TestDescribeOverrides_AllThreeFlags(t *testing.T) {
+// test-coverage、doc-gate、artifact-chain 对应的门禁已删除，`forge task override` 也没有
+// 注册这三个开关。任务状态里即使还留着这些字段（旧任务，或手改），也不把它们列成
+// 有效的逃生舱——列出来会让人以为有一道门禁被豁免了。
+func TestDescribeOverrides_DeletedGatesAreNotListed(t *testing.T) {
 	got := describeOverrides(taskpipeline.TaskOverrides{
-		WorkActivity:   "disable",
 		TestCoverage:   "disable",
-		SkillDecisions: "disable",
+		DocGate:        "disable",
+		ArtifactChain:  "disable",
+		AcceptanceGate: "disable",
 	})
-	for _, want := range []string{"work-activity=disable", "test-coverage=disable", "skill-decisions=disable"} {
-		if !strings.Contains(got, want) {
-			t.Errorf(`describeOverrides 三 flag 都设时应全出现，缺 %q，got: %s`, want, got)
+	for _, gone := range []string{"test-coverage", "doc-gate", "artifact-chain"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("已删除门禁的开关 %q 不应被列成有效的逃生舱，got: %q", gone, got)
 		}
+	}
+	if got != "acceptance-gate=disable" {
+		t.Errorf("有效的开关照常显示，got: %q", got)
 	}
 }
 
@@ -49,15 +54,13 @@ func TestDescribeOverrides_GoalContractWithoutReasonIsNotInEffect(t *testing.T) 
 	}
 }
 
-// TestTaskOverrideCmdShortNoWorkActivityLie 守卫 override 命令的 Short 帮助不得再对
-// work-activity 谎报强度（复审第二轮，2026-08）：该命令在验证类逃生舱之外还接受
-// --work-activity，笼统声称"降强度到 Weak"对 work-activity 用户是谎言（它是节奏
-// 门禁——checklog.isRhythmEscapeHatch 从不 cap Strength）。Short 必须区分两类，
-// 与 task.go runTaskOverride 的详细输出一致。
+// TestTaskOverrideCmdShortNoWorkActivityLie：override 的简介不得谎报任何一类开关的效果。
+// 它最初（2026-08）防的是「笼统声称降强度到 Weak」对 work-activity 用户是谎言。现在
+// work-activity 连检查都没有了，简介要如实说它没有效果；验证类的证据缩放豁免仍要提及。
 func TestTaskOverrideCmdShortNoWorkActivityLie(t *testing.T) {
 	short := taskOverrideCmd.Short
-	if !strings.Contains(short, "work-activity 是节奏门禁不降强度") {
-		t.Errorf(`override Short 必须声明 work-activity 是节奏门禁不降强度（防谎报回归），got: %q`, short)
+	if !strings.Contains(short, "--work-activity 与 --skill-decisions 已没有效果") {
+		t.Errorf(`override Short 必须声明 work-activity 与 skill-decisions 已没有效果，got: %q`, short)
 	}
 	if !strings.Contains(short, "重证据按证据缩放豁免") {
 		t.Errorf(`override Short 必须提及验证类逃生的证据缩放豁免，got: %q`, short)
