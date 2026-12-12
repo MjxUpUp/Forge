@@ -268,7 +268,6 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 	}
 	explicitRef, _ := cmd.Flags().GetString("ref")
 	wa, _ := cmd.Flags().GetString("work-activity")
-	tc, _ := cmd.Flags().GetString("test-coverage")
 	ag, _ := cmd.Flags().GetString(`acceptance-gate`)
 	sd, _ := cmd.Flags().GetString("skill-decisions")
 
@@ -288,13 +287,6 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 		state.Overrides.WorkActivity = "disable"
 		changed = true
 	}
-	if tc != "" {
-		if tc != "disable" {
-			return fmt.Errorf("--test-coverage 只接受 disable，got %q", tc)
-		}
-		state.Overrides.TestCoverage = "disable"
-		changed = true
-	}
 	if ag != "" {
 		if ag != `disable` {
 			return fmt.Errorf(`--acceptance-gate 只接受 disable，got %q`, ag)
@@ -307,22 +299,6 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf(`--skill-decisions 只接受 disable，got %q`, sd)
 		}
 		state.Overrides.SkillDecisions = "disable"
-		changed = true
-	}
-	dg, _ := cmd.Flags().GetString("doc-gate")
-	if dg != "" {
-		if dg != "disable" {
-			return fmt.Errorf(`--doc-gate 只接受 disable，got %q`, dg)
-		}
-		state.Overrides.DocGate = "disable"
-		changed = true
-	}
-	ac, _ := cmd.Flags().GetString("artifact-chain")
-	if ac != "" {
-		if ac != "disable" {
-			return fmt.Errorf(`--artifact-chain 只接受 disable，got %q`, ac)
-		}
-		state.Overrides.ArtifactChain = "disable"
 		changed = true
 	}
 	rf, _ := cmd.Flags().GetString("red-first")
@@ -368,7 +344,7 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 	}
 	if !changed {
 		fmt.Printf("当前 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
-		fmt.Println(`设置：--work-activity disable / --acceptance-gate disable / --red-first disable --reason "<理由>" / --goal-contract disable --reason "<理由>"（验证类逃生降证据强度到 Weak，重证据任务按证据缩放豁免；work-activity 不降）`)
+		fmt.Println(`设置：--acceptance-gate disable / --red-first disable --reason "<理由>" / --goal-contract disable --reason "<理由>"（有效的开关都会降证据强度到 Weak，重证据任务按证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果`)
 		return nil
 	}
 	// 锁内逃生舱写入——只合并 Overrides 字段（§13 丢失更新）。
@@ -379,29 +355,33 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to save task state: %w", err)
 	}
 	fmt.Printf("已设置 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
-	fmt.Println("注意：验证类逃生舱（test-coverage/acceptance-gate/skill-decisions）会记 checklog 并把任务 evidence 强度 cap 到 Weak（重证据任务按 2026-08 证据缩放豁免）；work-activity 是节奏门禁，只审计不降强度。")
+	fmt.Println("注意：有效的逃生舱（--acceptance-gate、--red-first、--goal-contract）会记 checklog 并把任务 evidence 强度 cap 到 Weak（重证据任务按 2026-08 证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果，设置它们不会跳过任何检查。")
 	return nil
+}
+
+// ineffectiveOverrides 是已经没有对应检查的任务级开关。检查随 task-verify 门禁在 2.0.0
+// 删除（提交 7f70a161），开关按「命令面只增不删」的兼容承诺保留，但设置后没有任何效果。
+// 显示时必须带标注——否则使用者以为已经豁免了某道门禁。
+var ineffectiveOverrides = map[string]bool{"work-activity": true, "skill-decisions": true}
+
+// overrideLabel 返回一项任务级开关的显示文字。没有效果的开关带标注。
+func overrideLabel(name, setting string) string {
+	if ineffectiveOverrides[name] {
+		return name + "=" + setting + "（没有效果）"
+	}
+	return name + "=" + setting
 }
 
 func describeOverrides(o taskpipeline.TaskOverrides) string {
 	var parts []string
 	if o.WorkActivity == "disable" {
-		parts = append(parts, "work-activity=disable")
-	}
-	if o.TestCoverage == "disable" {
-		parts = append(parts, "test-coverage=disable")
+		parts = append(parts, overrideLabel("work-activity", "disable"))
 	}
 	if o.AcceptanceGate == `disable` {
 		parts = append(parts, `acceptance-gate=disable`)
 	}
 	if o.SkillDecisions == "disable" {
-		parts = append(parts, "skill-decisions=disable")
-	}
-	if o.DocGate == "disable" {
-		parts = append(parts, "doc-gate=disable")
-	}
-	if o.ArtifactChain == "disable" {
-		parts = append(parts, "artifact-chain=disable")
+		parts = append(parts, overrideLabel("skill-decisions", "disable"))
 	}
 	if o.RedFirst == "disable" {
 		if r := strings.TrimSpace(o.RedFirstReason); r != "" {
