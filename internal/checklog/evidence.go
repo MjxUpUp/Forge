@@ -250,20 +250,39 @@ func BuildEvidenceChain(entries []Entry, taskRef string) EvidenceChain {
 	return ec
 }
 
-// isRhythmEscapeHatch 报告一条 escape-hatch 条目的 Detail 是否描述 work-activity 节奏门禁
+// rhythmEscapePrefixes 是节奏类逃生记录已知的固定开头。判定只看 Detail 的开头，不看整条文字。
+//
+// 节奏类记录都以固定形式写出，后面不拼人写的内容。写入方（taskpipeline/executor_check_activity.go）
+// 与这份清单之间的漂移由 TestWorkActivityEscapeRowStaysRhythm 守住：跑真实写入方，再交给这里判定。
+// 清单必须认得出每一代历史文案，否则旧数据的节奏类逃生会被当成验证类降档：
+//   - work-activity：现行文案；8133c050（2026-07-22）之前的旧文案一并列出。写入方还在，
+//     但现行流水线里没有门禁会调用它：task-verify 门禁于 7f70a161（2026-11-17）删除后，
+//     门禁表只剩 task-implement（自动）和 task-complete（非自动，且是最后一道），而工作
+//     节奏检查只对「非自动、且不是最后一道」的门禁运行。这两项目前只用于读旧数据。
+//   - task-verify Stop 有界阻断：已经没有代码会产生（写入它的 embed_quality.go 已删除），
+//     保留是为了读旧数据。
+var rhythmEscapePrefixes = []string{
+	"escape-hatch: work-activity gate bypassed",
+	"escape-hatch: FORGE_WORK_ACTIVITY=disable (work-activity gate bypassed)",
+	"escape-hatch: task-verify Stop bounded block bypassed",
+}
+
+// isRhythmEscapeHatch 报告一条 escape-hatch 条目是否描述节奏门禁的逃生
 // （相对 test-coverage/acceptance/skill-decisions 等验证门禁）。work-activity 要求门禁之间有
 // 工具调用——它是节奏/反抄近道门禁，非验证门禁：用它不代表"完成"靠跳过验证撑，故不得触发
-// Strength cap。Detail 散文由 taskpipeline 在四处产出——work-activity 与 skill-decisions（executor.go）、
-// acceptance（acceptance.go）、test-coverage（testcoverage.go）——以固定形式
-// "escape-hatch: <kind> ..." 产出；按 "work-activity" 子串匹配对该契约稳定。未知/空 detail
-// 返回 false（→ cap）：新逃生舱在未被此处显式识别前，保守按验证类对待。
+// Strength cap。task-verify Stop 有界阻断（compat-commitments 第二节第 5 条 ④）同属流程节奏类，
+// 同样不 cap Strength；逃生计入完成事实清单的逃生数（BuildTaskEvidence.Escapes）。
 //
-// task-verify Stop 有界阻断（compat-commitments 第二节第 5 条 ④，与 work-activity 同属流程
-// 节奏类）的逃生行以固定 detail
-// "escape-hatch: task-verify Stop bounded block bypassed ..." 写出，同样不 cap Strength；
-// 逃生计入完成事实清单的逃生数（BuildTaskEvidence.Escapes），不再封顶分数。
+// 验证类的记录会带上人写的内容——豁免理由、finding 的 --none 申辩、变更记录的路径。过去在整条
+// Detail 里找子串，其中只要出现 "work-activity"，验证类逃生就被当成节奏类、不再降档。
+// 未知/空 detail 返回 false（→ cap）：未被显式识别的逃生舱保守按验证类对待。
 func isRhythmEscapeHatch(detail string) bool {
-	return strings.Contains(detail, "work-activity") || strings.Contains(detail, "task-verify Stop bounded block")
+	for _, prefix := range rhythmEscapePrefixes {
+		if strings.HasPrefix(detail, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // ForTask loads all evidence for a task from disk (including archived checklog-*.jsonl) and aggregates it.
