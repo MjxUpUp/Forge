@@ -950,14 +950,7 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 		}
 		// 预跑：把基线摆出来，失败不阻断（判据可能本来就红，先看见比做完再发现省一轮）。
 		pre := RunAcceptancePreflight(root, state.Acceptance)
-		fmt.Printf("验收预跑：%d/%d 通过（失败不阻断，只记录基线）\n", pre.Passed, pre.Total)
-		for i, f := range pre.Fails {
-			if i >= 3 {
-				fmt.Printf("  …还有 %d 条失败\n", len(pre.Fails)-3)
-				break
-			}
-			fmt.Printf("  ✗ %s（exit %d）\n", f.Command, f.Exit)
-		}
+		printPreflightBaseline(os.Stdout, &pre)
 	}
 
 	if len(state.PlanScope) > 0 {
