@@ -34,13 +34,38 @@ const (
 	// preflightTimeout 是单条判据的预跑上限。预跑只服务于「判据当场可见」，
 	// 不能把 task start 挂到验收套件（go test ./... 等）跑完为止。
 	preflightTimeout = 15 * time.Second
+	// preflightTimeoutSeconds 与 preflightTimeout 的秒数相同，只用于拼出给人读的原因。
+	preflightTimeoutSeconds = 15
 	// preflightOutputLimit 是失败输出在摘要里保留的字节数——够看清第一处报错，
 	// 又不至于把 start 输出刷屏。
 	preflightOutputLimit = 300
 )
 
+// preflightReason 返回一条判据预跑不通过的原因；空串表示通过。纯函数，不执行命令——
+// 四种原因都能用构造好的输入直接测，不必依赖真实命令的耗时。
+//
+// 判定顺序：超时 → 命令没有执行完 → 退出码非 0 → 空跑 → 输出里没有期望输出。
+// 空跑识别排在期望输出之前：测试还没写时，最准确的原因是「没有运行任何测试」；
+// 说成「输出里没有期望输出」会让人以为测试跑了、只是结果不对。
+func preflightReason(run, expected string, code int, out string, timedOut bool) string {
+	switch {
+	case timedOut:
+		return fmt.Sprintf("预跑超时：命令在 %d 秒内没有结束（这是预跑单条的上限，forge task verify-acceptance 实跑时不受此限）", preflightTimeoutSeconds)
+	case code == -1:
+		return "命令没有执行完（命令不存在、或无法执行）：" + truncatePreflightOutput(out)
+	case code != 0:
+		return fmt.Sprintf("退出码 %d", code)
+	case taskpipeline.RunSelectorMatchedNothing(run, out):
+		return "测试命令没有运行任何测试（选择器没有匹配到测试）"
+	case expected != "" && !strings.Contains(out, expected):
+		return "输出里没有期望输出：" + expected
+	}
+	return ""
+}
+
 // RunAcceptancePreflight 逐条执行 state.Acceptance 的 Run 字段，按判据本来的意思判定：
-// 退出码为 0，并且输出里有期望的子串（与 verify-acceptance 的判定一致）。
+// 退出码为 0，并且输出里有期望的子串。这对 v1 判据（`run :: expected`）与
+// verify-acceptance 的判定一致；v2 断言（--assert 的 exit / contains 等）预跑不判断。
 // 每条最多 15s；命令按 strings.Fields 切分后直接 exec（与 verify-acceptance 同语义，不经 shell）。
 // 不返回 error：预跑从不阻止 start；不通过的判据连同原因计入 Fails。
 func RunAcceptancePreflight(root string, crits []tasktypes.AcceptanceCriterion) AcceptancePreflight {
@@ -53,18 +78,8 @@ func RunAcceptancePreflight(root string, crits []tasktypes.AcceptanceCriterion) 
 			continue
 		}
 		pre.Total++
-		code, out := runPreflightCommand(root, run)
-		reason := ""
-		switch {
-		case code == -1:
-			reason = "命令没有执行完（超时，或命令不存在、无法执行）：" + truncatePreflightOutput(out)
-		case code != 0:
-			reason = fmt.Sprintf("退出码 %d", code)
-		case c.Expected != "" && !strings.Contains(out, c.Expected):
-			reason = "输出里没有期望输出：" + c.Expected
-		case taskpipeline.RunSelectorMatchedNothing(run, out):
-			reason = "测试命令没有运行任何测试（选择器没有匹配到测试）"
-		}
+		code, out, timedOut := runPreflightCommand(root, run)
+		reason := preflightReason(run, c.Expected, code, out, timedOut)
 		if reason == "" {
 			pre.Passed++
 			continue
@@ -92,36 +107,38 @@ func printPreflightBaseline(w io.Writer, pre *AcceptancePreflight) {
 	}
 }
 
-// runPreflightCommand 在 root 下执行一条判据，返回退出码与合并输出。
+// runPreflightCommand 在 root 下执行一条判据，返回退出码、合并输出，以及是否因为超过
+// 预跑上限而被终止。
 // 切分/执行语义与 taskpipeline.RunTestCommandCode 一致：strings.Fields + 直接
 // exec（不经 shell），因此引号、管道、&& 都不生效；spawn 失败与超时记 -1。
-func runPreflightCommand(root, run string) (int, string) {
+func runPreflightCommand(root, run string) (code int, out string, timedOut bool) {
 	parts := strings.Fields(run)
 	if len(parts) == 0 {
-		return -1, "empty command"
+		return -1, "empty command", false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), preflightTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, parts[0], parts[1:]...)
 	c.Dir = root
 	c.Env = os.Environ()
-	out, err := c.CombinedOutput()
+	raw, err := c.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
-		return -1, "超时"
+		return -1, string(raw), true
 	}
+	out = string(raw)
 	if err == nil {
-		return 0, string(out)
+		return 0, out, false
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return exitErr.ExitCode(), string(out)
+		return exitErr.ExitCode(), out, false
 	}
 	// spawn 失败（命令不存在、无执行权限等）时 CombinedOutput 通常为空；
 	// 回填 err 让「判据写错」当场可读，而不是只留一个 exit -1。
 	if len(out) == 0 {
-		return -1, err.Error()
+		return -1, err.Error(), false
 	}
-	return -1, string(out)
+	return -1, out, false
 }
 
 // truncatePreflightOutput 把预跑输出压成单行摘要：按字节截断到 300（不切断

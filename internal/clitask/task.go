@@ -796,7 +796,7 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			if run == "" {
 				continue
 			}
-			code, out := runPreflightCommand(root, run)
+			code, out, _ := runPreflightCommand(root, run)
 			// 「有没有跑到测试」在截断前的完整输出上判定：Output 只留前 300 字节，
 			// 特征可能被截掉，统计行也可能在截断处之后。
 			noTest := ""
