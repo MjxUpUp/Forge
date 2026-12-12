@@ -371,6 +371,8 @@ func TestRenderTaskReport_EmptyBranches(t *testing.T) {
 
 // TestReportEscapeDebt（价-1a）：验证类逃生在 report 未验证面渲染为显式
 // 披露行——验收方扫未验证面即可见，不必翻 checklog。
+// 这里用的是已删除门禁（unused-gate）的记录，只验证渲染这一段；现行写入方是否都被
+// 说明表覆盖，见 task_report_escape_debt_test.go。
 func TestReportEscapeDebt(t *testing.T) {
 	dir, taskRef := setupChainTask(t, "")
 	esc := checklog.EscapeHatchEntry("unused-gate", checklog.EscapeReasonEnv, taskRef, "escape-hatch: test")
