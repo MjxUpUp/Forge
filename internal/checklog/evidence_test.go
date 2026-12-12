@@ -387,7 +387,7 @@ func TestBuildEvidenceChain_WorkActivityEscapeDoesNotCap(t *testing.T) {
 	}
 
 	// task-verify Stop 逃生：与 work-activity 同属流程节奏类（compat 第二节第 5 条 ④），
-	// detail 由 embed_quality.go 的 bash 段固定写出——同样不得 cap。
+	// 同样不得 cap。写它的 embed_quality.go 已删除，现在只有旧数据里才有这种记录。
 	entriesStop := []Entry{
 		{Check: CheckAutoCompile, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
 		{Check: CheckAssertion, Source: EvidenceDeterministic, TaskRef: "t", Checked: true},
@@ -519,9 +519,12 @@ func TestBuildEvidenceChain_UncheckedEntriesNotCounted(t *testing.T) {
 // 节奏类逃生的判定只看 Detail 的固定开头，不看整条文字。
 //
 // 过去是在整条 Detail 里找 "work-activity" 子串。验证类逃生的 Detail 会带上人写的内容——
-// 变更记录的路径、豁免理由——其中只要出现这几个字，这条验证类逃生就会被当成节奏类，
-// 不再降档。2026-12-12 实测：goal 契约的豁免在变更记录名为 work-activity、或理由里
-// 提到 work-activity 时，证据强度仍是 Strong。
+// 豁免理由、finding 的 --none 申辩、变更记录的路径——其中只要出现这几个字，这条验证类逃生
+// 就会被当成节奏类，不再降档。
+//
+// 样本逐字取自各写入方（括号里是出处），不手抄改写：判定只看开头，样本失真就守不住写入方。
+// 真实写入方与判定之间的漂移另由 internal/taskpipeline 的
+// TestWorkActivityEscapeRowStaysRhythm 守住。
 func TestBuildEvidenceChain_RhythmEscapeJudgedByDetailPrefix(t *testing.T) {
 	acceptance := Entry{Check: CheckName("acceptance"), Source: EvidenceDeterministic, TaskRef: "t", Checked: true}
 	for _, tc := range []struct {
@@ -529,19 +532,30 @@ func TestBuildEvidenceChain_RhythmEscapeJudgedByDetailPrefix(t *testing.T) {
 		detail string
 		want   EvidenceStrength
 	}{
-		{"节奏类：工作节奏门禁", "escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)", Strong},
-		{"节奏类：task-verify Stop", "escape-hatch: task-verify Stop bounded block bypassed (FORGE_TASK_VERIFY_STOP=disable)", Strong},
-		{"验证类：路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订", Weak},
-		{"验证类：理由里出现 work-activity", "escape-hatch: 先失败证明已豁免：这是 work-activity 相关的任务；理由：旧任务；命令：go test ./...", Weak},
-		{"验证类：acceptance", "escape-hatch: acceptance gate bypassed (per-task override or FORGE_ACCEPTANCE_GATE=disable)", Weak},
+		{"节奏类：工作节奏门禁", "escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)", Strong},                                    // executor_check_activity.go
+		{"节奏类：工作节奏门禁的旧文案", "escape-hatch: FORGE_WORK_ACTIVITY=disable (work-activity gate bypassed)", Strong},                                                     // 8133c050 之前的写法，旧数据里仍有
+		{"节奏类：task-verify Stop", "escape-hatch: task-verify Stop bounded block bypassed (env FORGE_TASK_VERIFY_STOP=0)", Strong},                                  // 已删除的 embed_quality.go 内嵌脚本
+		{"验证类：acceptance", "escape-hatch: acceptance gate bypassed (per-task override or FORGE_ACCEPTANCE_GATE=disable)", Weak},                                   // acceptance.go
+		{"验证类：finding 的申辩理由里出现 work-activity", "escape-hatch: finding F-1 resolved WITHOUT regression test (--none: 这是 work-activity 相关的旧 finding)", Weak},        // finding_regression.go
+		{"验证类：先失败证明的理由里出现 work-activity", "先失败证明已豁免：命令没有跑到测试；理由：work-activity 任务的旧红记录；命令：go test ./...", Weak},                                                    // clitask/task_redfirst.go，不以 escape-hatch: 开头
+		{"验证类：goal 契约的路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订；启动时 aaaaaaaaaaaa…，现在 bbbbbbbbbbbb…", Weak}, // taskpipeline/executor.go
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ec := BuildEvidenceChain([]Entry{acceptance,
 				{Check: CheckEscapeHatch, Source: EvidenceDeterministic, TaskRef: "t", Checked: true, Detail: tc.detail},
 			}, "t")
 			if got := ec.Strength(); got != tc.want {
-				t.Errorf("Strength=%v want %v（detail: %.50s）", got, tc.want, tc.detail)
+				t.Errorf("Strength=%v want %v（detail 开头: %s）", got, tc.want, detailHead(tc.detail))
 			}
 		})
 	}
+}
+
+// detailHead 取 detail 的开头一小段，按字符截断，只用于失败时的输出。
+func detailHead(detail string) string {
+	r := []rune(detail)
+	if len(r) > 50 {
+		return string(r[:50]) + "…"
+	}
+	return detail
 }
