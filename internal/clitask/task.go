@@ -84,7 +84,7 @@ func init() {
 	taskStartCmd.Flags().Duration(`ttl`, 0, `每任务僵尸 TTL，覆盖全局 7d 默认（如 24h/30m/72h）；0=用全局（向后兼容）。offered/claimed/input-required 超此时长无活动即标僵尸`)
 	taskStartCmd.Flags().String(`ref`, ``, `任务引用（如 feat/add-auto-branch），默认从分支名推断`)
 	taskStartCmd.Flags().String("from-issue", "", "外部 issue URL（linear/github），解析为 task.ExternalOrigin 锚定外部 issue（衔接 spawn 式编排器）")
-	taskStartCmd.Flags().Bool("branch", false, "从 main/master 创建新分支并切换（ref 作为分支名）")
+	taskStartCmd.Flags().Bool("branch", false, "从 main/master 创建新分支并切换（ref 作为分支名）。需要干净的工作树：有未提交的改动时拒绝执行，不会建分支")
 	taskStartCmd.Flags().Bool("worktree", false, "在 repo 树外为此任务创建独立 worktree+分支+绑定（multi-task-concurrency L4；需 --ref）")
 	taskStartCmd.Flags().String("base", "", "--worktree 的基线 ref（默认主线 main/master）")
 	taskStartCmd.Flags().String("wt-dir", "", "--worktree 的父目录（默认 <repo 父目录>/<repo 名>-wt/）")
@@ -427,6 +427,19 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 		detected := taskcontext.Detect(root)
 		if !isMainBranch(detected.Branch) {
 			return fmt.Errorf("--branch can only be used on main/master (current: %s)", detected.Branch)
+		}
+		// 工作树里有未提交的改动时不建分支。git checkout -b 会把这些改动原样带到新分支上，
+		// 使用者以为它们还在 main 上，实际已经跟着切换过去了。这里直接拒绝，而不是把任务
+		// 降级登记在 main 上：使用者明确要求了分支，悄悄换成「任务在 main 上」会让人在
+		// 不知情的情况下把提交做到 main 上。检查发生在任何状态写入之前，拒绝没有副作用。
+		// 拦的是「工作树不干净 + --branch」这一种命令组合，出路写在报错里。出路按实测写：
+		// 只暂存不提交，工作树仍然算不干净；不带 -u 的 git stash 不会收走未跟踪的文件。
+		if _, dirty := taskpipeline.GitBranchDirty(root); dirty {
+			return fmt.Errorf("--branch 需要干净的工作树：当前有未提交的改动，没有创建分支 %s，任务也没有登记"+
+				"（该检查首发即 blocked，依据见 docs/design/compat-commitments.md 第二节）。"+
+				"出路（任选其一）：① 提交这些改动后重跑；② git stash -u 收走改动（含未跟踪的文件），结束后 git stash pop；"+
+				"③ 改用 --worktree，在新的工作树里建分支，不动当前检出——不带 --change / --goal-file 时可以直接用；带着它们时要先把契约文件提交"+
+				"（只暂存不提交、或不带 -u 的 git stash 都不行：工作树仍然算不干净）", branchName)
 		}
 		if err := createAndSwitchBranch(root, branchName); err != nil {
 			return fmt.Errorf("failed to create branch: %w", err)

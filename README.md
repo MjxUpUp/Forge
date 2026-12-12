@@ -32,6 +32,7 @@ Forge 在 AI 编码过程中插入结构化质量门禁——从任务创建到�
 
 ```bash
 forge init
+git add -A && git commit -m "forge init"   # --branch 需要干净的工作树；forge init 写出的 spec/ 与 AGENTS.md 要先进 git
 forge task start --ref feat/demo --branch --agent demo-agent --accept "git log -1 :: commit"
 forge task verify-acceptance    # 实跑验收标准 → 不可伪造的 deterministic 证据
 forge task report --ref feat/demo # 交付单：判据结果 + 证据强度 + 未验证面
@@ -112,6 +113,10 @@ forge change new my-feature --title "一句话说清要做什么"
 forge change clarify my-feature --by-human --note "只改 A.txt 的文案，不动 B 模块与接口"
 # 补齐 goal.md（三段）/ change.md（改动·影响·验证）/ acceptance.md
 forge change phase my-feature        # 每补一份看一次，直到 ready
+git add spec/changes/my-feature && git commit -m "change: my-feature"
+# ↑ --branch 需要干净的工作树：有未提交的改动时，task start 会拒绝执行
+#   （它用 git checkout -b 建分支，未提交的改动会被一起带到新分支上）。
+#   不想在这里提交：改用 --worktree，它在独立的工作树里建分支，不动当前检出。
 forge task start --ref feat/my-feature --branch --change my-feature --agent <实现者 id> \
   --accept "go test ./... -run TestACopy" --accept-red "go test ./... -run TestACopy"
 # 先失败证明：先把测试写出来（TestACopy 断言 A.txt 的新文案），确认它因为断言失败而变红，
@@ -167,7 +172,7 @@ hooks: off         # 兼容字段：保留只为老契约可解析，不启用�
 | `forge init` | 在仓库里声明 forge 契约：写 `spec/forge.yaml`、`spec/changes/`、AGENTS.md 托管块，并按默认规则维护已存在的入口指针；不写 `~/.forge`（`--profile mini\|standard\|full`，`--project` 已废弃为 no-op） |
 | `forge next` | 从 git/任务状态推导**恰好一条**下一步命令——agent 不自选下一步；声明了 spec 的仓库脏树会建议推进已有 change、立 change，或给出可直接粘贴的 `task start --change <id>` |
 | `forge change init/new/list/phase/clarify/verify/status/gate/check/agents` | 仓库内 change 生命周期：`spec/changes/<id>/` 三份产物（`goal.md` 三段目标 + `change.md` 改动/影响/验证 + `acceptance.md`；tasks.md 可选，老 change 兼容）+ 可执行判据 + 证据封印（绑定 commit；工作区有未提交改动时另记每个文件的 sha256——不依赖 forge 接管，产物随仓库走）。`status` 是循环里唯一该看的下一步来源（同因失败 3 次就停下交给人；`prior_attempts` 列出最近失败的证据，返工前先读）；`gate --task N` 只跑某条任务的判据；`check` 是 CI 与 pre-commit 共用的证据闸门（未封印/失效/失败 → 退出 2，`--staged` 只查暂存区碰到的 change）；`agents` 重同步 AGENTS.md 的 forge 托管块并维护 `CLAUDE.md` / `.cursor/rules/forge.mdc` 指针（有块只改块内、无块末尾追加；`CLAUDE.md` 不存在默认不建，`.cursor/rules/` 目录已存在时补 forge.mdc，要凭空创建用 `--pointers`，`none` 完全不碰）；`change init` 会在仓库根写 `spec/` 与 AGENTS.md，并按默认规则维护已存在的入口指针（已有 `CLAUDE.md` 追加指针、已有 `.cursor/rules/` 目录补 `forge.mdc`；随 git 提交；与 `forge init` 同源，都是仓库内产物）；`new --fast` 与普通 change 同布局（goal + change + acceptance）+ clarify 的人确认，且必须带 `--by-human`（agent 不得自批）；`phase <id>` 按产物报阶段（specify→clarify→plan→tasks→ready；三份产物布局下 plan/tasks 合并到 change.md/acceptance 检查），`clarify --by-human --note` 记录边界与非目标；`task start` 不带 `--change` 也可以开工（任务是一等入口；带 `--change` 才要求该 change 已 ready；一句话小修可加 `--kind task`）；`goal.md` 随 git 走，`task start --change <id>` 启动时钉 `Path+SHA256`，启动后改 goal 即让 implement 门禁 BLOCKED|
-| `forge task start --ref <type/desc> --branch --accept "run :: expected"` | 建任务 + 建分支 + 登记验收标准 |
+| `forge task start --ref <type/desc> --branch --accept "run :: expected"` | 建任务 + 建分支（需要干净的工作树，否则拒绝执行）+ 登记验收标准 |
 | `forge task gate <gate-id>` | 推进门禁：task-implement → task-complete |
 | `forge task verify-acceptance` | 实跑验收标准，落 deterministic 证据 |
 | `forge task checkpoint` / `rollback <id>` | 工作树存档点：大改前 `checkpoint --label`，改乱了 `rollback cp-N`（git stash 语义，不产生提交） |
