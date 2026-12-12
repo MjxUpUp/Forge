@@ -3,6 +3,7 @@ package taskpipeline
 import (
 	"testing"
 
+	"github.com/MjxUpUp/Forge/internal/checklog"
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
@@ -143,5 +144,27 @@ func TestBuildTaskEvidence_EffectiveOverridesAreEscapes(t *testing.T) {
 	ev := BuildTaskEvidence(".", &TaskState{TaskRef: "feat/effective", Overrides: tasktypes.TaskOverrides{AcceptanceGate: "disable"}})
 	if ev.Escapes != 1 {
 		t.Errorf("--acceptance-gate 应计入 1 次逃生，得到 %d", ev.Escapes)
+	}
+}
+
+// 「触发了才算」这条路径：任务没有设置任何按开关计数的逃生舱，但审计记录里有一条
+// 逃生记录（--red-first、--goal-contract 被触发时写入，或 2.0.0 之前用 work-activity
+// 豁免时写入）。逃生次数要把它算进去。无效开关不再计数之后，这些任务的逃生次数
+// 全靠这一步——没有测试钉住的话，它被改坏时这类逃生会悄悄从次数里消失。
+func TestBuildTaskEvidence_RecordedEscapeIsCounted(t *testing.T) {
+	root := t.TempDir()
+	state := &TaskState{TaskRef: "feat/recorded"}
+	row := checklog.EscapeHatchEntry(EscapeGateRedFirst, checklog.EscapeReasonOverride, state.TaskRef,
+		"先失败证明已豁免：go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试；理由：旧任务；命令：go test ./...")
+	row.TaskRef = state.TaskRef
+	if err := checklog.Record(root, row); err != nil {
+		t.Fatal(err)
+	}
+	if ev := BuildTaskEvidence(root, state); ev.Escapes != 1 {
+		t.Errorf("审计记录里有一条逃生记录时应计入 1 次逃生，得到 %d", ev.Escapes)
+	}
+	// 没有记录也没有开关：0 次。
+	if ev := BuildTaskEvidence(root, &TaskState{TaskRef: "feat/nothing"}); ev.Escapes != 0 {
+		t.Errorf("没有逃生记录也没有开关时应为 0 次，得到 %d", ev.Escapes)
 	}
 }
