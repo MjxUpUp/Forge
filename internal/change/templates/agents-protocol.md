@@ -106,7 +106,7 @@
    影响面（impact 的文档/测试建议），评审者未记录时会标出来。
 8. 卡住或方向错了：`forge task abort`（只清 state，不动代码）；逃生舱 `task override`
    只用于确实不适用的门禁：`--acceptance-gate` 会降证据强度并留审计，别当常规手段。
-   `--work-activity` 与 `--skill-decisions` 已没有效果（对应的检查随 task-verify 门禁在 2.0.0 删除），
+   `--work-activity` 与 `--skill-decisions` 对应的检查已删除，这两个开关已没有效果，
    设置它们不会跳过任何检查。
    已经开工的任务如果带着一条没有跑到测试的红记录（规则收紧之前登记的），不必中止重开：
    `forge task override --red-first disable --reason "<理由>"` 可以让它完成。理由必填，会进
