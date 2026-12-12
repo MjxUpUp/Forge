@@ -2,6 +2,7 @@ package taskpipeline
 
 import (
 	"os"
+	"strings"
 
 	"github.com/MjxUpUp/Forge/internal/checklog"
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
@@ -51,6 +52,18 @@ const EscapeGateRedFirst = "red-first"
 // RedFirstReason），是一个需要留下说明的显式决定，不应该能用一个环境变量静默打开。
 func RedFirstOverridden(o tasktypes.TaskOverrides) bool {
 	return o.RedFirst == "disable"
+}
+
+// EscapeGateGoalContract 是 goal 契约豁免在审计记录里使用的检查名。
+const EscapeGateGoalContract = "goal-contract"
+
+// GoalContractOverridden 报告任务的豁免设置里是否打开了 goal 契约的豁免。
+// 与 RedFirstOverridden 同理：只看 per-task Overrides，不支持环境变量——豁免放行的是
+// 「改目标等于改判据」这条阻断，必须带理由（见 TaskOverrides.GoalContractReason）。
+// 理由为空时不算打开：命令行会强制理由必填，这里再守一道，手改任务状态只写豁免标志
+// 的，放不了行。
+func GoalContractOverridden(o tasktypes.TaskOverrides) bool {
+	return o.GoalContract == "disable" && strings.TrimSpace(o.GoalContractReason) != ""
 }
 
 // taskEscapeHatchRecorded 报告任务的 checklog 是否含任一 CheckEscapeHatch 条目。

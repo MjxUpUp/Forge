@@ -392,6 +392,29 @@ func TestReportEscapeDebt(t *testing.T) {
 	}
 }
 
+// goal 契约的逃生是验证类：report 的未验证面必须说明它免掉了什么，否则它只出现在
+// 逃生库存里，验收方看不出「改后的目标没有重新钉过契约」。
+func TestReportEscapeDebt_GoalContract(t *testing.T) {
+	dir, taskRef := setupChainTask(t, "")
+	esc := checklog.EscapeHatchEntry(taskpipeline.EscapeGateGoalContract, checklog.EscapeReasonOverride, taskRef, "escape-hatch: goal 契约在任务启动后被修改")
+	esc.TaskRef = taskRef
+	if err := checklog.Record(dir, esc); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+	rep, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := renderTaskReport(rep)
+	// 断言未验证面那一行本身：库存行本来就含 "goal-contract"，只查它等于没查。
+	for _, want := range []string{"逃生债", "[goal-contract×1]", "被改动或读不到，经逃生放行"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("goal 契约逃生应在未验证面有说明行，缺 %q:\n%s", want, text)
+		}
+	}
+}
+
 // TestReportSelfSupplied（价-1c）：self-refresh 行被计数并渲染提示。
 func TestReportSelfSupplied(t *testing.T) {
 	dir, taskRef := setupChainTask(t, "")
@@ -467,5 +490,36 @@ func TestGateSilentRefErrorMustFail(t *testing.T) {
 	err := Root.Execute()
 	if err == nil {
 		t.Fatal(`--ref HEAD --silent 必须非零退出（无效引用不得静默成功）`)
+	}
+}
+
+// goal 契约的豁免理由要随交付单走到评审眼前：这个豁免 agent 自己就能设置，
+// 理由只在审计记录里的话，评审在交付单上就看不到「为什么放行」。与先失败证明的豁免一致。
+func TestReportGoalContractLine(t *testing.T) {
+	dir, taskRef := setupChainTask(t, "")
+	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+	plain, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.GoalContractLine != "" {
+		t.Fatalf("没有设置豁免时不应有这一行，got %q", plain.GoalContractLine)
+	}
+
+	st.Overrides.GoalContract = "disable"
+	st.Overrides.GoalContractReason = "目标在开工后经人确认修订"
+	if err := taskpipeline.SaveTaskState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = taskpipeline.LoadTaskState(dir, taskRef)
+	rep, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rep.GoalContractLine, "目标在开工后经人确认修订") {
+		t.Fatalf("交付单应带上豁免理由，got %q", rep.GoalContractLine)
+	}
+	if text := renderTaskReport(rep); !strings.Contains(text, "目标契约") || !strings.Contains(text, "目标在开工后经人确认修订") {
+		t.Fatalf("渲染后的交付单应有带理由的目标契约行:\n%s", text)
 	}
 }

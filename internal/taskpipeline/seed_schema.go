@@ -53,6 +53,10 @@ func SeedTaskStateForSchema() any {
 	s.Overrides = tasktypes.TaskOverrides{
 		WorkActivity: "disable", TestCoverage: "disable", AcceptanceGate: "disable",
 		SkillDecisions: "disable", DocGate: "disable", ArtifactChain: "disable",
+		// 带理由的任务级豁免。它们各有专属的放行时刻，不进 BuildTaskEvidence 的枚举计数
+		// （靠放行时写下的逃生舱记录兜底），但序列化键必须在这里填满，才在承诺面里。
+		RedFirst: "disable", RedFirstReason: "r",
+		GoalContract: "disable", GoalContractReason: "r",
 	}
 	s.ExternalOrigin = tasktypes.ExternalOrigin{Tracker: "github", IssueID: "1", Identifier: "org/repo#1", URL: "u"}
 	s.Assignment = &tasktypes.Assignment{

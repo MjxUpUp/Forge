@@ -40,6 +40,15 @@ func TestDescribeOverrides_Empty(t *testing.T) {
 	}
 }
 
+// 只有豁免标志、没有理由的 goal-contract 豁免不生效（taskpipeline.GoalContractOverridden
+// 要求理由非空）。命令行设不出这种状态，但任务状态可以被手改——显示不得让人以为已经豁免。
+func TestDescribeOverrides_GoalContractWithoutReasonIsNotInEffect(t *testing.T) {
+	got := describeOverrides(taskpipeline.TaskOverrides{GoalContract: "disable"})
+	if got != "goal-contract=disable（缺理由，未生效）" {
+		t.Errorf("没有理由的豁免应显示为未生效，got: %q", got)
+	}
+}
+
 // TestTaskOverrideCmdShortNoWorkActivityLie 守卫 override 命令的 Short 帮助不得再对
 // work-activity 谎报强度（复审第二轮，2026-08）：该命令在验证类逃生舱之外还接受
 // --work-activity，笼统声称"降强度到 Weak"对 work-activity 用户是谎言（它是节奏

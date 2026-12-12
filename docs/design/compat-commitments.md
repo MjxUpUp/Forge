@@ -22,13 +22,13 @@
 
 1. **新增 BLOCKED 门禁的拒绝文案必须包含其一**：①预告版本（「自 vX.Y 起 advisory 转 blocked」——仅当该门禁曾以 advisory 形态发布过）；②「首发即 blocked」声明 + 指向本文档（无存量暴露则无预告义务）。
 2. **时间承诺**：已发布的 advisory 门禁转 blocked，**预告期 ≥2 个 minor 版本**，期间文案持续显示预告版本。
-3. **逃生舱纪律**：阻断位点必须有 `FORGE_*` env 逃生或 per-task override（现行清单以 `compat.EscapeEnvs` 为准，当前 9 个），逃生留 checklog 痕 + evidence 强度封顶 Weak；豁免行携带 reason/owner 元数据。只想拦截「命令组合形态」的门禁（合规形态即放行）不强制配独立逃生舱——放行被禁形态本身就等于取消门禁。
+3. **逃生舱纪律**：阻断位点必须有 `FORGE_*` env 逃生或 per-task override，逃生留 checklog 痕 + evidence 强度封顶 Weak；豁免行携带 reason/owner 元数据。清单有两个口径，不要并在一起数：环境变量形式以 `compat.EscapeEnvs` 为准（当前 8 个）；任务级形式用 `forge task override` 设置，其中先失败证明（`--red-first`）与 goal 契约（`--goal-contract`）**只有**任务级形式、没有环境变量——这两项豁免必须带理由，不应当能用一个环境变量静默打开。只想拦截「命令组合形态」的门禁（合规形态即放行）不强制配独立逃生舱——放行被禁形态本身就等于取消门禁。
 4. **机械执法**：`forge compat check` 的 blocking-sites 面使新增 BLOCKED 位点在 golden diff 里显式可见——新增须同时更新本文档或 `CHANGELOG.md` 的行为变更节。
 5. **阻断正当性分类（单一真相源）**：一处阻断只有落进下表某一类才正当，并须满足该类的必备约束；落不进任何一类的只能 advisory。判别顺序自上而下、命中即停：拦的是命令组合形态 → ③；放行权须在人 → ⑤；拦的是时机或顺序而非交付内容 → ④；证据或评测本身不成立 → ②；交付声明缺可核验的事实或记录 → ①。（早期的「⑥ 宿主提升」类已随宿主层在 1.85 移除，历史文本见 archive。）
 
 | 类别 | 何时正当 | 必备约束 | 代表位点（† = 已随 4.0 移除，仅作分类示例） |
 |---|---|---|---|
-| ① 事实缺失 | 交付声明缺可机器核验的事实或记录：验收未实跑或快照过期、改 SKILL.md 未记决策、需求未被验收覆盖、文档回检或代码审查未记录、checklist 未勾完、上游依赖未交付 | 逃生舱（env 或 per-task override），逃生留 checklog 并封顶 evidence Weak | acceptance-gate、skill-decisions、req-coverage、doc gate、task-complete 前置 |
+| ① 事实缺失 | 交付声明缺可机器核验的事实或记录：验收未实跑或快照过期、改 SKILL.md 未记决策、需求未被验收覆盖、文档回检或代码审查未记录、checklist 未勾完、上游依赖未交付 | 逃生舱（env 或 per-task override），逃生留 checklog 并封顶 evidence Weak | acceptance-gate、skill-decisions、req-coverage、doc gate、task-complete 前置、goal-contract（拒绝文案按第 1 条②写「首发即 blocked」；其中「契约路径不合法」是任务状态损坏的守卫，无逃生，出口是重开任务） |
 | ② 证据不合法 | 证据或评测自身不成立：held-out 逃逸、自报验证命令与 toollog 不符、评测 preflight 不合法、bundle 签名不符 | 同 ①；签名不符无逃生（逃生等于接受伪造） | held-out cheat-suspect、self-report、eval preflight† |
 | ③ 形态 | 拒绝命令组合形态而非操作本身，合规形态即放行 | 按第 3 条形态门禁豁免，可不配独立逃生舱；拒绝文案须写明放行形态 | gate-cmd-form† |
 | ④ 流程节奏 | 防门禁空转或脱离任务流程：门禁间无工作、未读即改、任务分支外提交 | 须有会话阻断上限（超限回落 advisory）或明确出口命令 | work-activity†、task-drift†（上限 5） |
@@ -44,7 +44,7 @@
 
 - **事前审批门禁**：DORA 实证外部审批与交付绩效负相关——用事后审计 + 自动化复查承接。
 - **基线文件式棘轮**（冻结存量违规）：forge 规模走「先清零」路线（新门禁默认只对新任务生效）。
-- **GODEBUG 式按版本给默认行为的完整机制**：等 BLOCKED 门禁数量增长后再评估（当前 9 个逃生舱，管理成本不成比例）。
+- **GODEBUG 式按版本给默认行为的完整机制**：等 BLOCKED 门禁数量增长后再评估（当前 8 个环境变量逃生舱，另有若干任务级豁免，管理成本不成比例）。
 
 ## 五、命令面冻结（L5 杠杆，2026-09-07 起）
 

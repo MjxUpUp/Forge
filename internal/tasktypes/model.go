@@ -214,9 +214,15 @@ type TaskOverrides struct {
 	// 设置时必须写理由（RedFirstReason），理由进审计记录和交付单。
 	RedFirst       string `json:"red_first,omitempty"`
 	RedFirstReason string `json:"red_first_reason,omitempty"`
-	SkillDecisions string `json:"skill_decisions,omitempty"` // "disable" 跳过 skill-decisions guardrail（改 SKILL.md 必须记决策）
-	DocGate        string `json:"doc_gate,omitempty"`        // "disable" 跳过 task-complete doc pre-flight（输出→回检门禁；轮次上限后的放行须人工确认后走这里）
-	ArtifactChain  string `json:"artifact_chain,omitempty"`  // "disable" 跳过产物链分档执法与漂移 pre-flight（artifact-chain-workflow.md §2/§5 逃生舱）
+	// GoalContract 为 "disable" 且 GoalContractReason 去掉首尾空白后非空时，task-implement 不再因为
+	// goal 契约在任务启动后被改动或读不到而拒绝——只有标志、没有理由的豁免不生效
+	// （taskpipeline.GoalContractOverridden）。理由进审计记录和交付单。
+	// 与 RedFirst 一样只看 per-task Overrides，不支持环境变量。
+	GoalContract       string `json:"goal_contract,omitempty"`
+	GoalContractReason string `json:"goal_contract_reason,omitempty"`
+	SkillDecisions     string `json:"skill_decisions,omitempty"` // "disable" 跳过 skill-decisions guardrail（改 SKILL.md 必须记决策）
+	DocGate            string `json:"doc_gate,omitempty"`        // "disable" 跳过 task-complete doc pre-flight（输出→回检门禁；轮次上限后的放行须人工确认后走这里）
+	ArtifactChain      string `json:"artifact_chain,omitempty"`  // "disable" 跳过产物链分档执法与漂移 pre-flight（artifact-chain-workflow.md §2/§5 逃生舱）
 }
 
 // DesignPhase identifies a design phase involved in a task.

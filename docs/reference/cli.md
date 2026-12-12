@@ -116,7 +116,7 @@ acceptance 围栏里不能用管道 \`|\`、\`||\`、后台 \`&\`、\`set +e\`�
 | \`forge task mirror\` | — |
 | \`forge task mirror github\` | --dry-run, --repo |
 | \`forge task next\` | --ref |
-| \`forge task override\` | --acceptance-gate, --ref, --skill-decisions, --work-activity |
+| \`forge task override\` | --acceptance-gate, --goal-contract, --reason, --red-first, --ref, --skill-decisions, --work-activity |
 | \`forge task question\` | --content, --ref |
 | \`forge task reclaim\` | --dry-run, --json |
 | \`forge task regression\` | --finding, --none, --note, --ref, --test |

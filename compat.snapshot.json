@@ -430,6 +430,7 @@
       "path": "forge task override",
       "flags": [
         "acceptance-gate",
+        "goal-contract",
         "reason",
         "red-first",
         "ref",
@@ -1044,6 +1045,10 @@
       "overrides.acceptance_gate",
       "overrides.artifact_chain",
       "overrides.doc_gate",
+      "overrides.goal_contract",
+      "overrides.goal_contract_reason",
+      "overrides.red_first",
+      "overrides.red_first_reason",
       "overrides.skill_decisions",
       "overrides.test_coverage",
       "overrides.work_activity",

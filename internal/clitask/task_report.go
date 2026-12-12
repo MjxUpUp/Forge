@@ -93,6 +93,9 @@ type taskReportJSON struct {
 	// 先失败证明是否成立、评审者是谁/第几轮/承接了多少未闭合项。
 	RedFirstLine    string `json:"red_first_line,omitempty"`
 	ReviewChainLine string `json:"review_chain_line,omitempty"`
+	// GoalContractLine 是 goal 契约豁免的一行人读披露（任务设置了 --goal-contract disable 时才有）：
+	// 这个豁免 agent 自己就能设置，理由必须随交付单走到评审眼前。
+	GoalContractLine string `json:"goal_contract_line,omitempty"`
 	// TrajectoryLine 是轨迹观测（2026-11-20）：耗时与步数来自 checklog 的
 	// duration_ms/steps/attempt，回答「验收/评审各花了多久、跑了几轮」。
 	TrajectoryLine string   `json:"trajectory_line,omitempty"`
@@ -320,6 +323,12 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 		rep.RedFirstLine = "未登记（判据开工时没失败过——测试先行的机械证据缺失；用 --accept-red 登记先失败判据）" + suffix
 	case len(hatchNotes) > 0:
 		rep.RedFirstLine = "未登记（任务没有登记验收判据）" + suffix
+	}
+	// goal 契约的豁免：与先失败证明的豁免一致，理由随交付单走到评审眼前。只在任务设置了
+	// 豁免时出现；没有设置的 task 不多出这一行。
+	if taskpipeline.GoalContractOverridden(state.Overrides) {
+		rep.GoalContractLine = "已豁免（实现门禁不再因 goal 契约被改动或读不到而拒绝；理由：" +
+			strings.TrimSpace(state.Overrides.GoalContractReason) + "）"
 	}
 	if n := len(state.ReviewRounds); n > 0 {
 		last := state.ReviewRounds[n-1]
@@ -568,6 +577,9 @@ func renderTaskReport(rep *taskReportJSON) string {
 	if rep.RedFirstLine != "" {
 		fmt.Fprintf(&b, "│ 先失败证明：%s\n", rep.RedFirstLine)
 	}
+	if rep.GoalContractLine != "" {
+		fmt.Fprintf(&b, "│ 目标契约：%s\n", rep.GoalContractLine)
+	}
 	if rep.ReviewChainLine != "" {
 		fmt.Fprintf(&b, "│ 评审连续性：%s\n", rep.ReviewChainLine)
 	}
@@ -629,6 +641,8 @@ func escapeUnverifiedDesc(gate string) (string, bool) {
 		return "高危拦截悬账经逃生交付——存在未经人工确认的危险操作", true
 	case "mutation-gate":
 		return "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）", true
+	case taskpipeline.EscapeGateGoalContract:
+		return "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约", true
 	default:
 		return "", false
 	}
