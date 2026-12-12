@@ -24,6 +24,11 @@ forge init
 
 # 立一个 change（goal / change / acceptance 三份产物）
 forge change new demo
+
+# 提交上面写出的产物（spec/、AGENTS.md、spec/changes/demo/）。
+# 它们是新建的文件，或对已有 AGENTS.md / CLAUDE.md 的改动（git add -A 也会一并提交你现有的其它未提交改动）；
+# 下面的 task start --branch 需要干净的工作树，只 git add 不提交也不行。
+git add -A && git commit -m "forge init + change demo"
 ```
 
 `forge init` 只写仓库内产物，**不写** `~/.forge`、`~/.claude`、`~/.codex`：
@@ -43,17 +48,23 @@ forge **没有宿主层**：不分发宿主插件、不写宿主配置。任务�
 
 ```bash
 forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
+# ↑ --branch 要求当前在 main/master 上：它从那里创建任务分支，并把当前检出切换到它。
+#   它需要干净的工作树：有未提交的改动（含未跟踪的新文件）时会拒绝执行——
+#   否则这些改动会被一起带到新分支上。先把它们提交（git add -A && git commit），
+#   只暂存不提交也会被拒绝。
+#   不想动当前检出：去掉 --branch，改用 --worktree 在独立的工作树里建分支
+#   （--worktree 不能与 --branch 同用；带 --change / --goal-file 时要先把契约文件提交到 main/master，或 --base 指定的基线）。
 # AI 完成工作...
 forge task gate task-implement     # ✅ 代码实现（确有代码改动）
 forge task verify-acceptance       # ✅ 实跑验收判据，记录确定性证据
-git commit -am "..."               # 提交后再评审
+git add -A && git commit -m "..."  # 提交后再评审（-am 不会带上新建的文件）
 forge review pass --reviewer r1 --criteria-reviewed 1
 forge task gate task-complete      # ✅ 完成确认（review pass 硬前置）
 forge task complete                # 🏁 任务完结（清 active ref）
 forge task report --ref feat/add-login   # 交付单
 ```
 
-门禁之间有时间和活动检查，防止 AI 跳过阶段直接提交。`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。
+`task-implement` 的编译/断言检查为 advisory 提醒（agent 自检，不阻塞）——forge 技术栈无关，适配 loop engineering。任务的完成与否由两道门禁和验收实跑判定，forge 不在门禁之间检查工作节奏。
 
 ### change 证据
 
@@ -89,7 +100,7 @@ forge change verify demo       # 实跑判据并封印证据到 evidence/<UTC>/
 | `forge impact` | 看改动影响面（哪些文档、哪些源码同目录没有测试） |
 | `forge docs <lint\|closure>` | 文档结构闸 / 命令面与活文档漂移闸 |
 | `forge test <ledger\|record\|probe>` | 测试账本（四态）、导入 go test -json 记录、增量变异探针 |
-| `forge compat <snapshot\|check>` | 兼容快照盘点与比对 |
+| `forge compat <snapshot\|report>` | 兼容快照盘点与比对 |
 | `forge version` / `forge next` / `forge on` / `forge off` / `forge review` | 版本、下一步、接管开/关、评审记录（完整表见 docs/reference/cli.md） |
 
 ### 任务管理
