@@ -226,12 +226,12 @@ var taskScopeShowCmd = &cobra.Command{
 	RunE:  runTaskScopeShow,
 }
 var taskOverrideCmd = &cobra.Command{
-	Use:   `override [--work-activity disable] [--acceptance-gate disable] [--skill-decisions disable] [--red-first disable --reason "<理由>"] [--goal-contract disable --reason "<理由>"]`,
-	Short: "设置 per-task 逃生舱（优先全局 env，不污染他任务；验证类降 evidence 强度到 Weak，重证据按证据缩放豁免。--work-activity 与 --skill-decisions 已没有效果：对应的检查已在 2.0.0 删除）",
+	Use:   `override [--acceptance-gate disable] [--red-first disable --reason "<理由>"] [--goal-contract disable --reason "<理由>"] [已没有效果：--work-activity disable] [已没有效果：--skill-decisions disable]`,
+	Short: "设置 per-task 逃生舱（优先全局 env，不污染他任务；有效的开关都会降 evidence 强度到 Weak，重证据按证据缩放豁免。--work-activity 与 --skill-decisions 已没有效果：对应的检查已在 2.0.0 删除）",
 	Long: `设置 per-task 逃生舱（优先全局 env，不污染他任务）。
 
-现在有效的开关：
-  --acceptance-gate disable                      跳过完成门禁的验收前置（降证据强度到 Weak）
+现在有效的开关（三者都会把任务的证据强度封顶为 Weak；证据很多时可按证据缩放豁免）：
+  --acceptance-gate disable                      跳过完成门禁的验收前置
   --red-first disable --reason "<理由>"          跳过「先失败证明无效」这一项拒绝
   --goal-contract disable --reason "<理由>"      跳过「goal 契约被改动或读不到」这一项拒绝
 

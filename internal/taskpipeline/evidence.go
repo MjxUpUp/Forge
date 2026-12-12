@@ -39,17 +39,13 @@ func BuildTaskEvidence(root string, state *TaskState) *tasktypes.TaskEvidence {
 		v := *state.ReviewScore
 		ev.ReviewScore = &v
 	}
-	for _, v := range []string{
-		state.Overrides.WorkActivity,
-		state.Overrides.TestCoverage,
-		state.Overrides.AcceptanceGate,
-		state.Overrides.SkillDecisions,
-		state.Overrides.DocGate,
-		state.Overrides.ArtifactChain,
-	} {
-		if v != "" {
-			ev.Escapes++
-		}
+	// 逃生次数只数有对应检查的任务级开关。--work-activity、--skill-decisions 对应的检查
+	// 已随 task-verify 门禁在 2.0.0 删除，设置它们不会跳过任何检查，不算逃生；三个早已没有
+	// 注册开关的遗留字段（test-coverage、doc-gate、artifact-chain）同理。
+	// --red-first 与 --goal-contract 不在这里数：它们是「触发了才算」，触发时会写一条逃生记录，
+	// 由下面的 taskEscapeHatchRecorded 计入。
+	if state.Overrides.AcceptanceGate != "" {
+		ev.Escapes++
 	}
 	if state.AllowGreen {
 		ev.Escapes++

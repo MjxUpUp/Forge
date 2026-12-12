@@ -344,7 +344,7 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 	}
 	if !changed {
 		fmt.Printf("当前 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
-		fmt.Println(`设置：--acceptance-gate disable / --red-first disable --reason "<理由>" / --goal-contract disable --reason "<理由>"（验证类逃生降证据强度到 Weak，重证据任务按证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果`)
+		fmt.Println(`设置：--acceptance-gate disable / --red-first disable --reason "<理由>" / --goal-contract disable --reason "<理由>"（有效的开关都会降证据强度到 Weak，重证据任务按证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果`)
 		return nil
 	}
 	// 锁内逃生舱写入——只合并 Overrides 字段（§13 丢失更新）。
@@ -355,7 +355,7 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to save task state: %w", err)
 	}
 	fmt.Printf("已设置 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
-	fmt.Println("注意：验证类逃生舱（--acceptance-gate）会记 checklog 并把任务 evidence 强度 cap 到 Weak（重证据任务按 2026-08 证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果，设置它们不会跳过任何检查。")
+	fmt.Println("注意：有效的逃生舱（--acceptance-gate、--red-first、--goal-contract）会记 checklog 并把任务 evidence 强度 cap 到 Weak（重证据任务按 2026-08 证据缩放豁免）。--work-activity 与 --skill-decisions 已没有效果，设置它们不会跳过任何检查。")
 	return nil
 }
 
