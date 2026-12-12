@@ -153,6 +153,11 @@ func TestTaskStartBranchRefusalExitsWork(t *testing.T) {
 		if got := currentBranch(t, dir); got != "feat/exit-stash" {
 			t.Errorf("应切到任务分支，实际在 %s", got)
 		}
+		// 文案说「结束后 git stash pop」：收走的改动要能恢复，而且是切到任务分支之后恢复。
+		runGit(t, dir, "stash", "pop")
+		if _, err := os.Stat(filepath.Join(dir, "wip.txt")); err != nil {
+			t.Errorf("git stash pop 之后，之前收走的改动应恢复：%v", err)
+		}
 	})
 
 	// 出路③：不带 --change 时，--worktree 在不干净的工作树上可以直接用，当前检出不动。

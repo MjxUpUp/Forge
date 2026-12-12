@@ -438,7 +438,7 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("--branch 需要干净的工作树：当前有未提交的改动，没有创建分支 %s，任务也没有登记"+
 				"（该检查首发即 blocked，依据见 docs/design/compat-commitments.md 第二节）。"+
 				"出路（任选其一）：① 提交这些改动后重跑；② git stash -u 收走改动（含未跟踪的文件），结束后 git stash pop；"+
-				"③ 改用 --worktree，在新的工作树里建分支，不动当前检出——不带 --change 时可以直接用，带 --change 时要先把 change 的产物提交"+
+				"③ 改用 --worktree，在新的工作树里建分支，不动当前检出——不带 --change / --goal-file 时可以直接用；带着它们时要先把契约文件提交"+
 				"（只暂存不提交、或不带 -u 的 git stash 都不行：工作树仍然算不干净）", branchName)
 		}
 		if err := createAndSwitchBranch(root, branchName); err != nil {
