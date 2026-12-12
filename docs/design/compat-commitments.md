@@ -2,7 +2,7 @@
 
 状态：生效中（3.0 core-only 收窄后）。历史裁决与预算记账已移入 [docs/archive/compat-rulings-2026.md](../archive/compat-rulings-2026.md)。
 
-本文是 forge 对外的兼容契约——三向 × 三档承诺矩阵 + 门禁文案契约。机械执法点：`forge compat snapshot` / `forge compat check`（七面盘点，任何面变更显式过 golden）；分发面另有 `TestNpmPlatformVersionsAligned`（wrapper 与平台子包版本对齐）。
+本文是 forge 对外的兼容契约——三向 × 三档承诺矩阵 + 门禁文案契约。机械执法点：`forge compat snapshot`（实算七面并重钉 `compat.snapshot.json`）与 `forge compat report --base <ref>`（对比基线与当前实算，破坏性变更 exit 2）；两者都使任何面变更显式可见。分发面另有 `TestNpmPlatformVersionsAligned`（wrapper 与平台子包版本对齐）。
 
 ## 零、先看：破坏性收窄的历史（读旧文档前必看）
 
@@ -22,8 +22,8 @@
 
 1. **新增 BLOCKED 门禁的拒绝文案必须包含其一**：①预告版本（「自 vX.Y 起 advisory 转 blocked」——仅当该门禁曾以 advisory 形态发布过）；②「首发即 blocked」声明 + 指向本文档（无存量暴露则无预告义务）。
 2. **时间承诺**：已发布的 advisory 门禁转 blocked，**预告期 ≥2 个 minor 版本**，期间文案持续显示预告版本。
-3. **逃生舱纪律**：阻断位点必须有 `FORGE_*` env 逃生或 per-task override，逃生留 checklog 痕 + evidence 强度封顶 Weak；豁免行携带 reason/owner 元数据。清单有两个口径，不要并在一起数：环境变量形式以 `compat.EscapeEnvs` 为准（当前 8 个）；任务级形式用 `forge task override` 设置，其中先失败证明（`--red-first`）与 goal 契约（`--goal-contract`）**只有**任务级形式、没有环境变量——这两项豁免必须带理由，不应当能用一个环境变量静默打开。只想拦截「命令组合形态」的门禁（合规形态即放行）不强制配独立逃生舱——放行被禁形态本身就等于取消门禁。
-4. **机械执法**：`forge compat check` 的 blocking-sites 面使新增 BLOCKED 位点在 golden diff 里显式可见——新增须同时更新本文档或 `CHANGELOG.md` 的行为变更节。
+3. **逃生舱纪律**：阻断位点必须有 `FORGE_*` env 逃生或 per-task override，逃生留 checklog 痕 + evidence 强度封顶 Weak；豁免行携带 reason/owner 元数据。清单有两个口径，不要并在一起数：环境变量形式以 `compat.EscapeEnvs` 为准（当前 8 个）；任务级形式用 `forge task override` 设置，其中先失败证明（`--red-first`）与 goal 契约（`--goal-contract`）**只有**任务级形式、没有环境变量——这两项豁免必须带理由，不应当能用一个环境变量静默打开。两个口径里都留有**已没有效果**的成员（对应的能力已删除，名字按本表第一节的承诺保留）：环境变量里是 `FORGE_WORK_ACTIVITY`、`FORGE_GATE_PUSH`、`FORGE_TEST_COVERAGE`（对应门禁已删除，读取它的代码现在也没有调用方），任务级里是 `--work-activity`、`--skill-decisions`；设了它们不会跳过任何检查。只想拦截「命令组合形态」的门禁（合规形态即放行）不强制配独立逃生舱——放行被禁形态本身就等于取消门禁。
+4. **机械执法**：blocking-sites 面只按两种写法计数——调用 `GateBlocked(` 与 `checklog.LevelBlocked`。这两种写法的新增位点与计数增长会随 `compat.snapshot.json` 进入 golden diff，并由 `forge compat report --base <ref>` 显式列出。**已知边界**：直接返回 `error`、或返回 `Passed: false` 结果的阻断不在这两种写法里，这一面看不见它们（2026-12 核查：门禁与完成路径上 28 处阻断有 16 处看不见）。这类位点新增时，须由评审对照本文档或 `CHANGELOG.md` 的行为变更节确认，不能依赖快照。
 5. **阻断正当性分类（单一真相源）**：一处阻断只有落进下表某一类才正当，并须满足该类的必备约束；落不进任何一类的只能 advisory。判别顺序自上而下、命中即停：拦的是命令组合形态 → ③；放行权须在人 → ⑤；拦的是时机或顺序而非交付内容 → ④；证据或评测本身不成立 → ②；交付声明缺可核验的事实或记录 → ①。（早期的「⑥ 宿主提升」类已随宿主层在 1.85 移除，历史文本见 archive。）
 
 | 类别 | 何时正当 | 必备约束 | 代表位点（† = 已随 4.0 移除，仅作分类示例） |
@@ -44,10 +44,10 @@
 
 - **事前审批门禁**：DORA 实证外部审批与交付绩效负相关——用事后审计 + 自动化复查承接。
 - **基线文件式棘轮**（冻结存量违规）：forge 规模走「先清零」路线（新门禁默认只对新任务生效）。
-- **GODEBUG 式按版本给默认行为的完整机制**：等 BLOCKED 门禁数量增长后再评估（当前 8 个环境变量逃生舱，另有若干任务级豁免，管理成本不成比例）。
+- **GODEBUG 式按版本给默认行为的完整机制**：等 BLOCKED 门禁数量增长后再评估（当前 8 个环境变量逃生舱，其中 3 个已没有效果；另有若干任务级豁免，管理成本不成比例）。
 
 ## 五、命令面冻结（L5 杠杆，2026-09-07 起）
 
-- 单个 minor 内 commands **净增 ≤2**，且每个新增命令的 PR 须附设计文档链接。`forge compat check` 的 `net-added commands` 行是该预算的软仪表——只展示不强断。
+- 单个 minor 内 commands **净增 ≤2**，且每个新增命令的 PR 须附设计文档链接。`forge compat report --base <ref>` 的 `net-added commands` 行是该预算的软仪表——只展示不强断。
 - 超预算须在本节当期追加裁决记录（援引边界与格式同 §三），否则按违例评审。
 - 历史记账（1.56 至 1.79 各批次、含超预算违例与追认）见 [docs/archive/compat-rulings-2026.md](../archive/compat-rulings-2026.md)。
