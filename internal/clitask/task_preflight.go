@@ -40,7 +40,7 @@ const (
 )
 
 // preflightReason 返回一条判据预跑不通过的原因；空串表示通过。纯函数，不执行命令——
-// 四种原因都能用构造好的输入直接测，不必依赖真实命令的耗时。
+// 五种原因都能用构造好的输入直接测，不必依赖真实命令的耗时。
 //
 // 判定顺序（五种原因）：超时 → 命令没有正常结束 → 退出码非 0 → 空跑 → 输出里没有期望输出。
 // 空跑识别排在期望输出之前：测试还没写时，最准确的原因是「没有运行任何测试」；
@@ -93,7 +93,7 @@ func RunAcceptancePreflight(root string, crits []tasktypes.AcceptanceCriterion) 
 }
 
 // printPreflightBaseline 把预跑的基线打印出来。每条不通过的判据都带上原因——
-// 只给一个退出码的话，「命令没有执行完」和「判据不通过」分不清。
+// 只给一个退出码的话，「命令没有正常结束」和「判据不通过」分不清。
 func printPreflightBaseline(w io.Writer, pre *AcceptancePreflight) {
 	fmt.Fprintf(w, "验收预跑：%d/%d 通过（失败不阻断，只记录基线）\n", pre.Passed, pre.Total)
 	for i, f := range pre.Fails {

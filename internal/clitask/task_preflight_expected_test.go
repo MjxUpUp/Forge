@@ -116,7 +116,7 @@ func TestPreflightReason_Order(t *testing.T) {
 	}{
 		{"通过", "go version", "go version", 0, "go version go1.26", false, "", ""},
 		{"没有期望输出时只看退出码", "go version", "", 0, "go version go1.26", false, "", ""},
-		{"退出码非 0", "go version", "", 3, "boom", false, "退出码 3", "没有执行完"},
+		{"退出码非 0", "go version", "", 3, "boom", false, "退出码 3", "没有正常结束"},
 		{"命令不存在", "forge-no-such-cmd", "", -1, "not found", false, "命令没有正常结束", "超时"},
 		{"空跑排在期望输出之前", emptyRun, "--- PASS: TestZZNone (", 0, emptyOut, false, "没有运行任何测试", "没有期望输出"},
 		{"输出里没有期望输出", "go version", "THIS", 0, "go version go1.26", false, "输出里没有期望输出：THIS", "没有运行任何测试"},
