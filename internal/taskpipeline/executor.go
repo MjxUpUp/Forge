@@ -426,11 +426,23 @@ func behaviorSurfaceHits(changed []string) []string {
 	return out
 }
 
+// goalContractBlockedNote 是 goal 契约每条拒绝文案共用的声明。
+//
+// 兼容承诺第二节第 1 条要求新增阻断的拒绝文案必须写明「首发即 blocked」并指向承诺文档
+// （这处阻断从引入的第一天起就是硬阻断，没有以 advisory 形态发布过，所以不是预告版本）；
+// 第 3 条要求阻断位点必须有逃生舱。三处拒绝文案都带上它，避免各写一遍、以后改漏。
+const goalContractBlockedNote = "（该门禁首发即 blocked，依据见 docs/design/compat-commitments.md 第二节；" +
+	"确需保留改过的目标时，用 `forge task override --ref <任务> --goal-contract disable --reason \"<原因>\"` 豁免，" +
+	"豁免会记入审计记录，并把本任务的证据强度封顶为 Weak）"
+
 // checkGoalContract 校验任务启动时钉住的 goal 契约没有被改过（task-goal-contract）。
 //
 // 只比对原始字节的 sha256：五段完整性在 task start 时已由 change.LoadGoal 校验，
 // 这里再做一次解析只会多一个失败面。文件读不到按 BLOCKED 处理——"看不到契约"
 // 不能当成"没有契约"放行（契约文件被删也是改判据）。
+//
+// 任务可以用 per-task override 豁免这一项（GoalContractOverridden）。豁免只在确实要拒绝时
+// 才生效并记一条逃生舱记录——没有出问题的任务不会留下逃生舱痕迹。
 func checkGoalContract(root string, state *TaskState) *ExecuteResult {
 	if state == nil {
 		return nil
@@ -454,17 +466,23 @@ func checkGoalContract(root string, state *TaskState) *ExecuteResult {
 	// 读之前再守一次，绝不让契约读取跑到仓库外。
 	if clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(state.GoalContract.Path))); filepath.IsAbs(state.GoalContract.Path) ||
 		clean == ".." || strings.HasPrefix(clean, "../") {
-		return blockGoalContract(root, state, fmt.Sprintf("goal 契约路径不合法：%q（必须是仓库内相对路径）——重开任务重新钉契约", state.GoalContract.Path))
+		return blockGoalContract(root, state, fmt.Sprintf("goal 契约路径不合法：%q（必须是仓库内相对路径）——重开任务重新钉契约", state.GoalContract.Path)+goalContractBlockedNote)
 	}
 	raw, err := os.ReadFile(abs)
 	if err != nil {
-		return blockGoalContract(root, state, fmt.Sprintf("goal 契约读不到：%s（%v）——契约文件被删也算改判据；还原文件或重开任务", state.GoalContract.Path, err))
+		// 契约文件被删也是改判据。豁免同样适用：一次豁免说的是「这个任务的契约变更我认可」，
+		// 与文件是被改了还是被删了无关。
+		return decideGoalContract(root, state, "goal 契约读不到："+state.GoalContract.Path+"（"+err.Error()+"）",
+			fmt.Sprintf("goal 契约读不到：%s（%v）——契约文件被删也算改判据；还原文件或重开任务", state.GoalContract.Path, err),
+			shortHash(state.GoalContract.SHA256), "读不到")
 	}
 	sum := sha256.Sum256(raw)
 	got := hex.EncodeToString(sum[:])
 	if got != state.GoalContract.SHA256 {
-		return blockGoalContract(root, state, fmt.Sprintf("goal 契约在任务启动后被修改：%s（启动时 %s…，现在 %s…）——改 goal 等于改判据；还原 goal.md，或 forge task abort 后重开任务",
-			state.GoalContract.Path, shortHash(state.GoalContract.SHA256), shortHash(got)))
+		return decideGoalContract(root, state, "goal 契约在任务启动后被修改："+state.GoalContract.Path,
+			fmt.Sprintf("goal 契约在任务启动后被修改：%s（启动时 %s…，现在 %s…）——改 goal 等于改判据；还原 goal.md，或 forge task abort 后重开任务",
+				state.GoalContract.Path, shortHash(state.GoalContract.SHA256), shortHash(got)),
+			shortHash(state.GoalContract.SHA256), shortHash(got))
 	}
 	entry := &checklog.Entry{
 		Check:   checklog.CheckGoalContract,
@@ -478,9 +496,26 @@ func checkGoalContract(root string, state *TaskState) *ExecuteResult {
 	return nil
 }
 
+// decideGoalContract 是「契约已变动」的统一出口：任务豁免了这一项就记一条带理由的
+// 逃生舱记录并放行，否则带上首发声明阻断。reason 是审计记录里对变动的描述，
+// blockedMsg 是没有豁免时的拒绝正文（声明由这里追加）。
+// now 是文件现在的哈希前缀；读不到时传「读不到」。
+func decideGoalContract(root string, state *TaskState, reason, blockedMsg, pinned, now string) *ExecuteResult {
+	if GoalContractOverridden(state.Overrides) {
+		row := checklog.EscapeHatchEntry(EscapeGateGoalContract, checklog.EscapeReasonOverride, state.TaskRef,
+			"escape-hatch: "+reason+"；理由："+state.Overrides.GoalContractReason+"；启动时 "+pinned+"…，现在 "+now)
+		row.TaskRef = state.TaskRef
+		recordAudit(root, row)
+		return nil
+	}
+	return blockGoalContract(root, state, blockedMsg+goalContractBlockedNote)
+}
+
 // blockGoalContract 落一条失败检查再返回 BLOCKED：与其它 check 一致，
 // 失败也要进 checklog，否则证据里只看到「门禁没过」却看不到是哪条、
 // 当时的契约哈希是什么——复盘只能猜。
+// 拒绝文案由调用方负责带上 goalContractBlockedNote（变动类的拒绝经 decideGoalContract，
+// 路径不合法那一处自行追加）；这里不重复追加，以免已带声明的文案被追加两次。
 func blockGoalContract(root string, state *TaskState, msg string) *ExecuteResult {
 	recordAudit(root, &checklog.Entry{
 		Check:   checklog.CheckGoalContract,

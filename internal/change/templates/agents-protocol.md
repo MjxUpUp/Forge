@@ -64,6 +64,7 @@
    再 `forge change clarify <id> --by-human --note "…"` 记录（agent 不得自批）。
    启动任务时用 `forge task start --change <id>` 把 goal 钉成内容哈希；启动后改 goal.md 会让 `task-implement` BLOCKED（改目标等于改判据，重开任务）。
    goal 没填完时 `task start --change` 会报错（读不出三段必填段）；漂移后的恢复：还原 goal.md，或 `forge task abort` 后重新 `task start --change` 钉新哈希。
+   只有当目标是有意修改、已由人确认时，才用 `forge task override --goal-contract disable --reason "<原因>"` 豁免（必须写理由；会留审计记录，并把本任务的证据强度封顶为 Weak）。
    `--agent <实现者 id>` 登记是谁在实现：不传时独立性无法验证（report 会如实写「实现者未记录（独立性未验证）」），`review pass` 也无法拒绝「实现者自批」。
    老 change（proposal/design/tasks 布局）仍可读：`change verify`/`gate` 按老规则走；
    没有 goal.md 时 `--change` 会报错，改用 `forge task start --ref <ref>` 即可。

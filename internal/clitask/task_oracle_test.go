@@ -392,6 +392,26 @@ func TestReportEscapeDebt(t *testing.T) {
 	}
 }
 
+// goal 契约的逃生是验证类：report 的未验证面必须说明它免掉了什么，否则它只出现在
+// 逃生库存里，验收方看不出「改后的目标没有重新钉过契约」。
+func TestReportEscapeDebt_GoalContract(t *testing.T) {
+	dir, taskRef := setupChainTask(t, "")
+	esc := checklog.EscapeHatchEntry(taskpipeline.EscapeGateGoalContract, checklog.EscapeReasonOverride, taskRef, "escape-hatch: goal 契约在任务启动后被修改")
+	esc.TaskRef = taskRef
+	if err := checklog.Record(dir, esc); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := taskpipeline.LoadTaskState(dir, taskRef)
+	rep, err := buildTaskReport(dir, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := renderTaskReport(rep)
+	if !strings.Contains(text, "goal-contract") || !strings.Contains(text, "改后的目标没有重新钉过契约") {
+		t.Errorf("goal 契约逃生应在未验证面有说明行:\n%s", text)
+	}
+}
+
 // TestReportSelfSupplied（价-1c）：self-refresh 行被计数并渲染提示。
 func TestReportSelfSupplied(t *testing.T) {
 	dir, taskRef := setupChainTask(t, "")

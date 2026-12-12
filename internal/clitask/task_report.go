@@ -629,6 +629,8 @@ func escapeUnverifiedDesc(gate string) (string, bool) {
 		return "高危拦截悬账经逃生交付——存在未经人工确认的危险操作", true
 	case "mutation-gate":
 		return "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）", true
+	case taskpipeline.EscapeGateGoalContract:
+		return "goal 契约在任务启动后被改动，经逃生放行——改后的目标没有重新钉过契约", true
 	default:
 		return "", false
 	}

@@ -342,12 +342,33 @@ func runTaskOverride(cmd *cobra.Command, args []string) error {
 		state.Overrides.RedFirst = "disable"
 		state.Overrides.RedFirstReason = reason
 		changed = true
-	} else if cmd.Flags().Changed("reason") {
-		return fmt.Errorf(`--reason 只与 --red-first disable 一起使用`)
+	}
+	gc, _ := cmd.Flags().GetString("goal-contract")
+	if gc != "" {
+		if gc != "disable" {
+			return fmt.Errorf(`--goal-contract 只接受 disable，got %q`, gc)
+		}
+		if rf != "" {
+			return fmt.Errorf(`--goal-contract 与 --red-first 不能同时设置：两者共用 --reason，请分两次设置`)
+		}
+		// 理由必填，与 --red-first 同理：豁免放行的是「改目标等于改判据」这条阻断，
+		// 为什么可以放行必须写下来。先校验再改状态。
+		reason := ""
+		if r, _ := cmd.Flags().GetString("reason"); strings.TrimSpace(r) != "" {
+			reason = strings.TrimSpace(r)
+		}
+		if reason == "" {
+			return fmt.Errorf(`--goal-contract disable 必须同时用 --reason "<理由>" 写明原因：例如「目标在开工后经人确认修订」`)
+		}
+		state.Overrides.GoalContract = "disable"
+		state.Overrides.GoalContractReason = reason
+		changed = true
+	} else if rf == "" && cmd.Flags().Changed("reason") {
+		return fmt.Errorf(`--reason 只与 --red-first disable 或 --goal-contract disable 一起使用`)
 	}
 	if !changed {
 		fmt.Printf("当前 per-task 逃生舱：%s\n", describeOverrides(state.Overrides))
-		fmt.Println(`设置：--work-activity disable / --acceptance-gate disable / --red-first disable --reason "<理由>"（验证类逃生降证据强度到 Weak，重证据任务按证据缩放豁免；work-activity 不降）`)
+		fmt.Println(`设置：--work-activity disable / --acceptance-gate disable / --red-first disable --reason "<理由>" / --goal-contract disable --reason "<理由>"（验证类逃生降证据强度到 Weak，重证据任务按证据缩放豁免；work-activity 不降）`)
 		return nil
 	}
 	// 锁内逃生舱写入——只合并 Overrides 字段（§13 丢失更新）。
@@ -387,6 +408,13 @@ func describeOverrides(o taskpipeline.TaskOverrides) string {
 			parts = append(parts, "red-first=disable（理由："+r+"）")
 		} else {
 			parts = append(parts, "red-first=disable")
+		}
+	}
+	if o.GoalContract == "disable" {
+		if r := strings.TrimSpace(o.GoalContractReason); r != "" {
+			parts = append(parts, "goal-contract=disable（理由："+r+"）")
+		} else {
+			parts = append(parts, "goal-contract=disable")
 		}
 	}
 	if len(parts) == 0 {

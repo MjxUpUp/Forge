@@ -53,6 +53,16 @@ func RedFirstOverridden(o tasktypes.TaskOverrides) bool {
 	return o.RedFirst == "disable"
 }
 
+// EscapeGateGoalContract 是 goal 契约豁免在审计记录里使用的检查名。
+const EscapeGateGoalContract = "goal-contract"
+
+// GoalContractOverridden 报告任务的豁免设置里是否打开了 goal 契约的豁免。
+// 与 RedFirstOverridden 同理：只看 per-task Overrides，不支持环境变量——豁免放行的是
+// 「改目标等于改判据」这条阻断，必须带理由（见 TaskOverrides.GoalContractReason）。
+func GoalContractOverridden(o tasktypes.TaskOverrides) bool {
+	return o.GoalContract == "disable"
+}
+
 // taskEscapeHatchRecorded 报告任务的 checklog 是否含任一 CheckEscapeHatch 条目。
 // 这是 env 形式逃生（FORGE_TEST_COVERAGE=disable 等）的封顶信号：它们经
 // escapeDisabled 绕过、不动 state.Overrides，但每个 bypass 分支都会记录逃生舱条目。

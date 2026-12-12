@@ -1203,3 +1203,67 @@ func TestTaskCompleteGate_ChecksRedFirstDeclared(t *testing.T) {
 		t.Fatalf("完成门禁的拒绝理由应是「先失败证明未登记」: %s", out)
 	}
 }
+
+// --goal-contract 的命令行行为：理由必填、先校验再改状态、与 --red-first 互斥。
+// 豁免本身的判定见 internal/taskpipeline 的 TestGoalContract_EscapeAndBlockedWording。
+func TestTaskOverride_GoalContract(t *testing.T) {
+	t.Setenv(`FORGE_DATA_HOME`, t.TempDir())
+	t.Setenv(`HOME`, t.TempDir())
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	if out, errs, code := runForge(t, dir, "change", "init"); code != 0 {
+		t.Fatalf("change init: %s %s", out, errs)
+	}
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "init")
+	if out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/gc", "--branch",
+		"--accept", "true ::", "--red-first-waived", "测试豁免的命令行行为，没有行为改动"); code != 0 {
+		t.Fatalf("task start: %s %s", out, errs)
+	}
+
+	overrides := func() taskpipeline.TaskOverrides {
+		t.Helper()
+		state, err := taskpipeline.LoadTaskState(dir, "feat/gc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.Overrides
+	}
+
+	// 不带理由：拒绝，任务状态不变。
+	out, _, code := runForge(t, dir, "task", "override", "--ref", "feat/gc", "--goal-contract", "disable")
+	if code == 0 || !strings.Contains(out, "必须同时用 --reason") {
+		t.Fatalf("不带理由应被拒绝并说明原因，code=%d out=%s", code, out)
+	}
+	if o := overrides(); o.GoalContract != "" {
+		t.Fatalf("不带理由时不应改动任务状态，got %+v", o)
+	}
+
+	// 只接受 disable。
+	if _, _, code := runForge(t, dir, "task", "override", "--ref", "feat/gc", "--goal-contract", "skip", "--reason", "x"); code == 0 {
+		t.Fatal("--goal-contract skip 应被拒绝")
+	}
+
+	// 与 --red-first 同时设置：拒绝（两者共用 --reason）。
+	if _, _, code := runForge(t, dir, "task", "override", "--ref", "feat/gc", "--goal-contract", "disable",
+		"--red-first", "disable", "--reason", "x"); code == 0 {
+		t.Fatal("--goal-contract 与 --red-first 同时设置应被拒绝")
+	}
+
+	// 带理由：设置成功，理由进入任务状态。
+	out, errs, code := runForge(t, dir, "task", "override", "--ref", "feat/gc", "--goal-contract", "disable",
+		"--reason", "目标在开工后经人确认修订")
+	if code != 0 {
+		t.Fatalf("带理由的豁免应设置成功: %s %s", out, errs)
+	}
+	o := overrides()
+	if o.GoalContract != "disable" || o.GoalContractReason != "目标在开工后经人确认修订" {
+		t.Fatalf("豁免与理由应写入任务状态，got %+v", o)
+	}
+	if !strings.Contains(out, "goal-contract=disable") {
+		t.Fatalf("设置后的输出应列出该豁免，out=%s", out)
+	}
+}
