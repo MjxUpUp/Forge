@@ -532,13 +532,13 @@ func TestBuildEvidenceChain_RhythmEscapeJudgedByDetailPrefix(t *testing.T) {
 		detail string
 		want   EvidenceStrength
 	}{
-		{"节奏类：工作节奏门禁", "escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)", Strong},                                    // executor_check_activity.go
-		{"节奏类：工作节奏门禁的旧文案", "escape-hatch: FORGE_WORK_ACTIVITY=disable (work-activity gate bypassed)", Strong},                                                     // 8133c050 之前的写法，旧数据里仍有
-		{"节奏类：task-verify Stop", "escape-hatch: task-verify Stop bounded block bypassed (env FORGE_TASK_VERIFY_STOP=0)", Strong},                                  // 已删除的 embed_quality.go 内嵌脚本
-		{"验证类：acceptance", "escape-hatch: acceptance gate bypassed (per-task override or FORGE_ACCEPTANCE_GATE=disable)", Weak},                                   // acceptance.go
-		{"验证类：finding 的申辩理由里出现 work-activity", "escape-hatch: finding F-1 resolved WITHOUT regression test (--none: 这是 work-activity 相关的旧 finding)", Weak},        // finding_regression.go
-		{"验证类：先失败证明的理由里出现 work-activity", "先失败证明已豁免：命令没有跑到测试；理由：work-activity 任务的旧红记录；命令：go test ./...", Weak},                                                    // clitask/task_redfirst.go，不以 escape-hatch: 开头
-		{"验证类：goal 契约的路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订；启动时 aaaaaaaaaaaa…，现在 bbbbbbbbbbbb…", Weak}, // taskpipeline/executor.go
+		{"节奏类：工作节奏门禁", "escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)", Strong},                                   // executor_check_activity.go
+		{"节奏类：工作节奏门禁的旧文案", "escape-hatch: FORGE_WORK_ACTIVITY=disable (work-activity gate bypassed)", Strong},                                                    // 8133c050 之前的写法，旧数据里可能仍有
+		{"节奏类：task-verify Stop", "escape-hatch: task-verify Stop bounded block bypassed (env FORGE_TASK_VERIFY_STOP=0)", Strong},                                 // 已删除的 embed_quality.go 内嵌脚本
+		{"验证类：acceptance", "escape-hatch: acceptance gate bypassed (per-task override or FORGE_ACCEPTANCE_GATE=disable)", Weak},                                  // acceptance.go
+		{"验证类：finding 的申辩理由里出现 work-activity", "escape-hatch: finding F-1 resolved WITHOUT regression test (--none: 这是 work-activity 相关的旧 finding)", Weak},       // finding_regression.go
+		{"验证类：先失败证明的理由里出现 work-activity", "先失败证明已豁免：go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试；理由：work-activity 任务的旧红记录；命令：go test ./...", Weak},                      // clitask/task_redfirst.go，不以 escape-hatch: 开头
+		{"验证类：goal 契约的路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订；启动时 aaaaaaaaaaaa…，现在 bbbbbbbbbbbb", Weak}, // taskpipeline/executor.go，写入方在分支 iter/goal-contract-escape 上，尚未合并
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ec := BuildEvidenceChain([]Entry{acceptance,
