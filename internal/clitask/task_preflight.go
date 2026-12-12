@@ -34,8 +34,6 @@ const (
 	// preflightTimeout 是单条判据的预跑上限。预跑只服务于「判据当场可见」，
 	// 不能把 task start 挂到验收套件（go test ./... 等）跑完为止。
 	preflightTimeout = 15 * time.Second
-	// preflightTimeoutSeconds 与 preflightTimeout 的秒数相同，只用于拼出给人读的原因。
-	preflightTimeoutSeconds = 15
 	// preflightOutputLimit 是失败输出在摘要里保留的字节数——够看清第一处报错，
 	// 又不至于把 start 输出刷屏。
 	preflightOutputLimit = 300
@@ -44,15 +42,15 @@ const (
 // preflightReason 返回一条判据预跑不通过的原因；空串表示通过。纯函数，不执行命令——
 // 四种原因都能用构造好的输入直接测，不必依赖真实命令的耗时。
 //
-// 判定顺序：超时 → 命令没有执行完 → 退出码非 0 → 空跑 → 输出里没有期望输出。
+// 判定顺序（五种原因）：超时 → 命令没有正常结束 → 退出码非 0 → 空跑 → 输出里没有期望输出。
 // 空跑识别排在期望输出之前：测试还没写时，最准确的原因是「没有运行任何测试」；
 // 说成「输出里没有期望输出」会让人以为测试跑了、只是结果不对。
 func preflightReason(run, expected string, code int, out string, timedOut bool) string {
 	switch {
 	case timedOut:
-		return fmt.Sprintf("预跑超时：命令在 %d 秒内没有结束（这是预跑单条的上限，forge task verify-acceptance 实跑时不受此限）", preflightTimeoutSeconds)
+		return fmt.Sprintf("预跑超时：命令在 %d 秒内没有结束（这是预跑单条的上限，forge task verify-acceptance 实跑时不受此限）", int(preflightTimeout/time.Second))
 	case code == -1:
-		return "命令没有执行完（命令不存在、或无法执行）：" + truncatePreflightOutput(out)
+		return "命令没有正常结束（命令不存在、无法执行、或被中止）：" + truncatePreflightOutput(out)
 	case code != 0:
 		return fmt.Sprintf("退出码 %d", code)
 	case taskpipeline.RunSelectorMatchedNothing(run, out):

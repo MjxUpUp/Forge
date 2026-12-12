@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
@@ -53,7 +52,7 @@ func TestRunAcceptancePreflight_SelectorMatchingNothingIsNotPass(t *testing.T) {
 	}
 }
 
-// 命令不存在：原因写明是命令没有执行完，而不是超时。
+// 命令不存在：原因写明是命令没有正常结束，而不是超时。
 func TestRunAcceptancePreflight_NotFinishedHasItsOwnReason(t *testing.T) {
 	pre := RunAcceptancePreflight(t.TempDir(), []tasktypes.AcceptanceCriterion{
 		{Run: "forge-no-such-command-xyz"},
@@ -62,8 +61,8 @@ func TestRunAcceptancePreflight_NotFinishedHasItsOwnReason(t *testing.T) {
 		t.Fatalf("不存在的命令应有一条不通过的记录，得到 %+v", pre.Fails)
 	}
 	reason := pre.Fails[0].Reason
-	if !strings.Contains(reason, "命令没有执行完") {
-		t.Errorf("命令不存在的原因应写明命令没有执行完，得到 %q", reason)
+	if !strings.Contains(reason, "命令没有正常结束") {
+		t.Errorf("命令不存在的原因应写明命令没有正常结束，得到 %q", reason)
 	}
 	if strings.Contains(reason, "超时") {
 		t.Errorf("命令不存在不是超时，原因里不应提超时：%q", reason)
@@ -101,7 +100,7 @@ func TestPreflightReason_TimeoutSaysItsLimit(t *testing.T) {
 	}
 }
 
-// 原因的四种形态与它们的先后顺序。空跑识别排在期望输出之前：测试还没写时，最准确的
+// 原因的五种形态与它们的先后顺序。空跑识别排在期望输出之前：测试还没写时，最准确的
 // 原因是「没有运行任何测试」；说成「输出里没有期望输出」会让人以为测试跑了、只是结果不对。
 func TestPreflightReason_Order(t *testing.T) {
 	const emptyRun = "go test -v -count=1 ./internal/clitask/ -run TestZZNone"
@@ -118,7 +117,7 @@ func TestPreflightReason_Order(t *testing.T) {
 		{"通过", "go version", "go version", 0, "go version go1.26", false, "", ""},
 		{"没有期望输出时只看退出码", "go version", "", 0, "go version go1.26", false, "", ""},
 		{"退出码非 0", "go version", "", 3, "boom", false, "退出码 3", "没有执行完"},
-		{"命令不存在", "forge-no-such-cmd", "", -1, "not found", false, "命令没有执行完", "超时"},
+		{"命令不存在", "forge-no-such-cmd", "", -1, "not found", false, "命令没有正常结束", "超时"},
 		{"空跑排在期望输出之前", emptyRun, "--- PASS: TestZZNone (", 0, emptyOut, false, "没有运行任何测试", "没有期望输出"},
 		{"输出里没有期望输出", "go version", "THIS", 0, "go version go1.26", false, "输出里没有期望输出：THIS", "没有运行任何测试"},
 	} {
@@ -152,13 +151,5 @@ func TestTaskStartPrintsPreflightReason(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("预跑输出应包含 %q，得到：\n%s", want, out)
 		}
-	}
-}
-
-// 上限的秒数在代码里写了两处（时长常量、给人读的数字）。改一处漏一处，超时的原因就会
-// 说错上限。这条测试把两者钉在一起。
-func TestPreflightTimeoutSecondsMatchDuration(t *testing.T) {
-	if time.Duration(preflightTimeoutSeconds)*time.Second != preflightTimeout {
-		t.Errorf("preflightTimeoutSeconds（%d）与 preflightTimeout（%v）不一致", preflightTimeoutSeconds, preflightTimeout)
 	}
 }
