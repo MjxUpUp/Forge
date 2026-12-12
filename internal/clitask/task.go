@@ -428,14 +428,18 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 		if !isMainBranch(detected.Branch) {
 			return fmt.Errorf("--branch can only be used on main/master (current: %s)", detected.Branch)
 		}
-		// 工作树里有未提交的改动时不切分支。git checkout -b 会把这些改动原样带到新分支上，
-		// 使用者以为它们还在 main 上，实际已经跟着切换过去了。任务照常登记在当前分支上
-		// （与在 main 上直接开工是同一种形态），只把「没切」和出路说清楚。要独立分支，
-		// --worktree 在新的工作树里建分支，不动当前检出。
+		// 工作树里有未提交的改动时不建分支。git checkout -b 会把这些改动原样带到新分支上，
+		// 使用者以为它们还在 main 上，实际已经跟着切换过去了。这里直接拒绝，而不是把任务
+		// 降级登记在 main 上：使用者明确要求了分支，悄悄换成「任务在 main 上」会让人在
+		// 不知情的情况下把提交做到 main 上。检查发生在任何状态写入之前，拒绝没有副作用。
+		// 拦的是「工作树不干净 + --branch」这一种命令组合，出路写在报错里：
+		// 提交或暂存改动后重跑；或改用 --worktree，它在新工作树里建分支，不动当前检出。
 		if _, dirty := taskpipeline.GitBranchDirty(root); dirty {
-			fmt.Fprintf(cmd.ErrOrStderr(), "⚠ 工作树里有未提交的改动，没有切换分支（--branch 需要干净的工作树）：任务登记在 %s 上，改动留在原处。\n"+
-				"  想要独立分支：先提交或暂存改动后重跑，或用 --worktree 在新的工作树里建分支。\n", detected.Branch)
-		} else if err := createAndSwitchBranch(root, branchName); err != nil {
+			return fmt.Errorf("--branch 需要干净的工作树：当前有未提交的改动，没有创建分支 %s，任务也没有登记"+
+				"（该检查首发即 blocked，依据见 docs/design/compat-commitments.md 第二节）。"+
+				"出路：先提交或暂存改动后重跑；或改用 --worktree 在新的工作树里建分支，不动当前检出", branchName)
+		}
+		if err := createAndSwitchBranch(root, branchName); err != nil {
 			return fmt.Errorf("failed to create branch: %w", err)
 		}
 	}
