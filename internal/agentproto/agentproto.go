@@ -22,6 +22,9 @@ import (
 type Command struct {
 	Path  string
 	Flags []string
+	// SubcommandsOnly 为真表示这条命令自己不可运行、只接受子命令（如 forge compat）：
+	// 它后面跟的位置只能是子命令名，不会是参数。
+	SubcommandsOnly bool
 }
 
 const (
@@ -40,6 +43,9 @@ var (
 	forgeSpan = regexp.MustCompile("forge ([^`\\n，。；、：！？（）]+)")
 	cmdToken  = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9-]*$")
 	flagToken = regexp.MustCompile("^--([a-z][a-z0-9-]*)$")
+	// subcommandToken 比命令名样式更窄：全小写、不含数字与连字符以外的符号，长度至少两个字母。
+	// 位置参数（<id>、路径、哈希、数字）和 flag 都不匹配；单个字母的短参数也不匹配。
+	subcommandToken = regexp.MustCompile("^[a-z][a-z-]+$")
 )
 
 // SHA 返回正文的短指纹（前 12 位十六进制）。
@@ -205,6 +211,16 @@ func Check(cmds []Command, prose string) []string {
 				issues = append(issues, fmt.Sprintf("幻影命令：`forge %s` 在命令树里不存在", span))
 			}
 			continue
+		}
+		// 只接受子命令的父命令（自己不可运行，如 forge compat）后面紧跟的纯命令名样式的词，
+		// 只能是子命令名；它不在子命令里，就是幻影（forge compat check：forge compat 只有
+		// snapshot 与 report）。可运行的命令后面可能是位置参数，不判——分不清（见上方边界说明）。
+		if len(rest) > 0 && byPath[path].SubcommandsOnly && subcommandToken.MatchString(rest[0]) {
+			key := "sub:" + path + " " + rest[0]
+			if !seen[key] {
+				seen[key] = true
+				issues = append(issues, fmt.Sprintf("幻影子命令：`forge %s %s` 不存在（forge %s 只接受子命令，没有名为 %s 的子命令）", path, rest[0], path, rest[0]))
+			}
 		}
 		for _, t := range rest {
 			fm := flagToken.FindStringSubmatch(t)
