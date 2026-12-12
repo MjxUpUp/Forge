@@ -184,24 +184,32 @@ func buildTaskReport(root string, state *taskpipeline.TaskState) (*taskReportJSO
 		rep.Deterministic = ec.Deterministic
 		rep.AgentClaim = ec.AgentClaim
 		escapes := map[string]int{}
-		for _, e := range entries {
-			if e.Check == checklog.CheckEscapeHatch {
-				g := checklog.EscapeGateOf(&e)
-				if g == "" {
-					g = "(legacy)"
-				}
-				escapes[g]++
+		debts := map[string]int{}
+		for i := range entries {
+			e := &entries[i]
+			if e.Check != checklog.CheckEscapeHatch {
+				continue
 			}
+			g := checklog.EscapeGateOf(e)
+			if g == "" {
+				g = "(legacy)"
+			}
+			escapes[g]++
+			// 节奏门禁的逃生、以及 escapeNoDebt 里列明的门禁只进库存；其余每条都要有债行。
+			if _, exempt := escapeNoDebt[g]; exempt || checklog.IsRhythmEscape(e) {
+				continue
+			}
+			debts[g]++
 		}
 		if len(escapes) > 0 {
 			rep.Escapes = escapes
 			// 价-1a（逃生→未验证面）：每个验证类逃生都是一块被免掉的门禁——按
 			// 「override 免的是门禁，不免报告的诚实性」原则转化为显式未验证面
 			// 条目（验收方扫未验证面即可见，不必翻 checklog 逃生库存）。
-			for gate, n := range escapes {
-				if desc, known := escapeUnverifiedDesc(gate); known {
-					rep.EscapeDebt = append(rep.EscapeDebt, fmt.Sprintf("[%s×%d] %s", gate, n, desc))
-				}
+			// 没有登记说明的门禁给一条通用说明，不静默略过：略过的话，新增一个写入方、
+			// 忘了登记，它就从交付单上消失（held-out 曾因此从未出现在这里）。
+			for gate, n := range debts {
+				rep.EscapeDebt = append(rep.EscapeDebt, fmt.Sprintf("[%s×%d] %s", gate, n, escapeDebtDesc(gate)))
 			}
 			sort.Strings(rep.EscapeDebt)
 		}
@@ -613,39 +621,50 @@ func formatTierCounts(counts map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-// escapeUnverifiedDesc maps an escaped verification gate to its unverified-face
-// description (价-1a). Gates not in the map (rhythm-class like work-activity)
-// produce no debt line — they don't stand in for a verification claim.
-//
-// escapeUnverifiedDesc 把被逃生的验证类门禁映射为未验证面描述（价-1a）。不在
-// 表内的门禁（work-activity 等节奏类）不产债行——它们不替代任何验证声明。
-func escapeUnverifiedDesc(gate string) (string, bool) {
-	switch gate {
-	case "unused-gate":
-		return "internal/ 零引用导出未核查——实现了但没接线的代码经逃生进了交付", true
-	case "test-coverage":
-		return "改动源码的测试配对未核查——假绿面经逃生未检验", true
-	case "acceptance-gate":
-		return "验收链（登记/新鲜度/质量）经逃生放行——考卷缺位或弱考卷未拦", true
-	case "self-report":
-		return "checklist 自报一致性未核对——虚报进度形态未经检验", true
-	case "heldout":
-		return "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知", true
-	case "artifact-chain":
-		return "产物链漂移/审批执法经逃生跳过——考卷围栏与 spec 审批未核查", true
-	case "finding-regression":
-		return "finding 的修复无回归测试（--none 申辩）——修复未自证", true
-	case "doc-gate":
-		return "文档 L1/L2 回检经逃生跳过——文档质量未核查", true
-	case "hazard-pending":
-		return "高危拦截悬账经逃生交付——存在未经人工确认的危险操作", true
-	case "mutation-gate":
-		return "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）", true
-	case taskpipeline.EscapeGateGoalContract:
-		return "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约", true
-	default:
-		return "", false
+// 逃生债的三张表。键必须与写入方落在 escape.gate 里的名字逐字一致——此前 held-out
+// 的记录写的是 "held-out"，表里的键是 "heldout"，两处从引入起就没对上过。现在由
+// TestEscapeDebtCoversEveryWriter 扫源码对账：现行写入方的每个门禁都要在下面前两张
+// 表之一里，说明表里也不能有没有来历的键。
+
+// escapeDebtText 是现行写入方会写的门禁 → 它免掉的是哪项验证（价-1a）。
+var escapeDebtText = map[string]string{
+	"acceptance-gate":    "验收链（登记/新鲜度/质量）经逃生放行——考卷缺位或弱考卷未拦",
+	"self-report":        "checklist 自报一致性未核对——虚报进度形态未经检验",
+	"held-out":           "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知",
+	"finding-regression": "finding 的修复无回归测试（--none 申辩）——修复未自证",
+	"goal-contract":      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
+	"task-tree-guard":    "错树写入守护经逃生关闭——这期间的写入没有核对过是否落在别的任务的工作树",
+	"gate-push":          "推送边界门禁经逃生跳过——未提交变更、cheat-scan、未消解的阻断都没在推送时复核",
+}
+
+// escapeNoDebt 是刻意不产债行的门禁及原因。它们仍然进库存。
+var escapeNoDebt = map[string]string{
+	"work-activity": "节奏门禁：不替代任何验证声明",
+	"red-first":     "已由「先失败证明」一行披露（已豁免的记录不算有效的先失败证明）",
+}
+
+// retiredEscapeDebtText 是对应门禁已删除的写入方的说明，只为读旧数据保留：
+// 归档的 checklog 里还有这些门禁的记录，老的交付单仍要能说出它们免掉过什么。
+var retiredEscapeDebtText = map[string]string{
+	"unused-gate":    "internal/ 零引用导出未核查——实现了但没接线的代码经逃生进了交付",
+	"test-coverage":  "改动源码的测试配对未核查——假绿面经逃生未检验",
+	"artifact-chain": "产物链漂移/审批执法经逃生跳过——考卷围栏与 spec 审批未核查",
+	"doc-gate":       "文档 L1/L2 回检经逃生跳过——文档质量未核查",
+	"hazard-pending": "高危拦截悬账经逃生交付——存在未经人工确认的危险操作",
+	"mutation-gate":  "mutation 抽样经逃生跳过——断言强度未检验（假绿面未知）",
+}
+
+// escapeDebtDesc 返回一条逃生债的说明。没有登记说明的门禁给一条通用说明，不静默略过：
+// 没有结构化门禁名的旧记录也走这里——它们按文本认不出是节奏类时，保守当作验证类，
+// 与证据强度的口径一致（未被识别的逃生按验证类封顶）。
+func escapeDebtDesc(gate string) string {
+	if d, ok := escapeDebtText[gate]; ok {
+		return d
 	}
+	if d, ok := retiredEscapeDebtText[gate]; ok {
+		return d
+	}
+	return "没有登记说明——这项逃生免掉的是哪项验证未核对，请查 escape 记录"
 }
 
 // repoHasGoTestFiles 扫仓库内是否存在 Go 测试文件（跳过 .git/vendor/node_modules），
