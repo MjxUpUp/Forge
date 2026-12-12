@@ -256,9 +256,9 @@ func BuildEvidenceChain(entries []Entry, taskRef string) EvidenceChain {
 // 与这份清单之间的漂移由 TestWorkActivityEscapeRowStaysRhythm 守住：跑真实写入方，再交给这里判定。
 // 清单必须认得出每一代历史文案，否则旧数据的节奏类逃生会被当成验证类降档：
 //   - work-activity：现行文案；8133c050（2026-07-22）之前的旧文案一并列出。写入方还在，
-//     但现行流水线里没有门禁会调用它：门禁表只剩 task-implement（自动）和 task-complete
-//     （非自动，且是最后一道），而工作节奏检查只对「非自动、且不是最后一道」的门禁运行。
-//     这两项目前只用于读旧数据。
+//     但现行流水线里没有门禁会调用它：task-verify 门禁于 7f70a161（2026-11-17）删除后，
+//     门禁表只剩 task-implement（自动）和 task-complete（非自动，且是最后一道），而工作
+//     节奏检查只对「非自动、且不是最后一道」的门禁运行。这两项目前只用于读旧数据。
 //   - task-verify Stop 有界阻断：已经没有代码会产生（写入它的 embed_quality.go 已删除），
 //     保留是为了读旧数据。
 var rhythmEscapePrefixes = []string{

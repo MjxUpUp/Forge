@@ -538,7 +538,7 @@ func TestBuildEvidenceChain_RhythmEscapeJudgedByDetailPrefix(t *testing.T) {
 		{"验证类：acceptance", "escape-hatch: acceptance gate bypassed (per-task override or FORGE_ACCEPTANCE_GATE=disable)", Weak},                                  // acceptance.go
 		{"验证类：finding 的申辩理由里出现 work-activity", "escape-hatch: finding F-1 resolved WITHOUT regression test (--none: 这是 work-activity 相关的旧 finding)", Weak},       // finding_regression.go
 		{"验证类：先失败证明的理由里出现 work-activity", "先失败证明已豁免：go test 找不到要测试的包，或包里没有 Go 文件，没有运行任何测试；理由：work-activity 任务的旧红记录；命令：go test ./...", Weak},                      // clitask/task_redfirst.go，不以 escape-hatch: 开头
-		{"验证类：goal 契约的路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订；启动时 aaaaaaaaaaaa…，现在 bbbbbbbbbbbb", Weak}, // taskpipeline/executor.go，写入方在分支 iter/goal-contract-escape 上，尚未合并
+		{"验证类：goal 契约的路径里出现 work-activity", "escape-hatch: goal 契约在任务启动后被修改：spec/changes/work-activity/goal.md；理由：确认修订；启动时 aaaaaaaaaaaa…，现在 bbbbbbbbbbbb", Weak}, // taskpipeline/executor.go，写入方来自 iter/goal-contract-escape（本分支写作时尚未合并）
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ec := BuildEvidenceChain([]Entry{acceptance,
