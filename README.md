@@ -32,6 +32,7 @@ Forge 在 AI 编码过程中插入结构化质量门禁——从任务创建到�
 
 ```bash
 forge init
+git add -A && git commit -m "forge init"   # --branch 需要干净的工作树；forge init 写出的 spec/ 与 AGENTS.md 要先进 git
 forge task start --ref feat/demo --branch --agent demo-agent --accept "git log -1 :: commit"
 forge task verify-acceptance    # 实跑验收标准 → 不可伪造的 deterministic 证据
 forge task report --ref feat/demo # 交付单：判据结果 + 证据强度 + 未验证面

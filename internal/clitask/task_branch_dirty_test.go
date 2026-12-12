@@ -117,3 +117,70 @@ func TestTaskStartBranchSwitchesCleanTree(t *testing.T) {
 		t.Errorf("工作树干净时应切到任务分支 feat/clean，实际在 %s", got)
 	}
 }
+
+// 拒绝文案里写的出路必须真的走得通——第一版文案里的「暂存后重跑」就走不通。
+func TestTaskStartBranchRefusalExitsWork(t *testing.T) {
+
+	// 出路①：提交这些改动后重跑。
+	t.Run("提交后重跑", func(t *testing.T) {
+		dir, _ := initRepoForBranchTest(t)
+		if err := os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, code := startWithBranch(t, dir, "feat/exit-commit"); code == 0 {
+			t.Fatal("前置：工作树不干净时应被拒绝")
+		}
+		runGit(t, dir, "add", "wip.txt")
+		runGit(t, dir, "commit", "-qm", "wip")
+		if out, code := startWithBranch(t, dir, "feat/exit-commit"); code != 0 {
+			t.Fatalf("提交之后重跑应成功，输出：%s", out)
+		}
+		if got := currentBranch(t, dir); got != "feat/exit-commit" {
+			t.Errorf("应切到任务分支，实际在 %s", got)
+		}
+	})
+
+	// 出路②：git stash -u 收走改动（含未跟踪的文件）。
+	t.Run("stash -u 后重跑", func(t *testing.T) {
+		dir, _ := initRepoForBranchTest(t)
+		if err := os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, dir, "stash", "-u")
+		if out, code := startWithBranch(t, dir, "feat/exit-stash"); code != 0 {
+			t.Fatalf("git stash -u 之后重跑应成功，输出：%s", out)
+		}
+		if got := currentBranch(t, dir); got != "feat/exit-stash" {
+			t.Errorf("应切到任务分支，实际在 %s", got)
+		}
+	})
+
+	// 出路③：不带 --change 时，--worktree 在不干净的工作树上可以直接用，当前检出不动。
+	t.Run("不带 --change 时改用 --worktree", func(t *testing.T) {
+		dir, base := initRepoForBranchTest(t)
+		if err := os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, errs, code := runForge(t, dir, "task", "start", "--ref", "feat/exit-wt", "--worktree",
+			"--wt-dir", filepath.Join(dir, "..", "g25-wt-exit"), "--accept", "true ::", "--red-first-waived", "测试 --worktree 这条出路")
+		if code != 0 {
+			t.Fatalf("--worktree 应能在不干净的工作树上开工，输出：%s %s", out, errs)
+		}
+		if got := currentBranch(t, dir); got != base {
+			t.Errorf("--worktree 不应动当前检出：仍在 %s，实际在 %s", base, got)
+		}
+	})
+
+	// 文案里说「不带 -u 的 git stash 不行」——这一条也要是真的：
+	// 它们如果变得能通过，就说明检查放松了，未提交的改动会被带到新分支上。
+	t.Run("不带 -u 的 stash 确实不行", func(t *testing.T) {
+		dir, _ := initRepoForBranchTest(t)
+		if err := os.WriteFile(filepath.Join(dir, "wip.txt"), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, dir, "stash")
+		if _, code := startWithBranch(t, dir, "feat/exit-plain-stash"); code == 0 {
+			t.Error("不带 -u 的 git stash 不会收走未跟踪文件，重跑仍应被拒绝")
+		}
+	})
+}

@@ -84,6 +84,7 @@ forge change list
 【源码原文】最小复现骨架（演示一、二之后在同一个仓库里）：
 
 ```bash
+git add -A && git commit -m "demo: 演示一、二的产物"   # --branch 需要干净的工作树
 forge task start --ref feat/wedge --branch --accept "go test -run TestPresent ./..." --agent demo
 # 提交一处实现改动后：
 forge task verify-acceptance
