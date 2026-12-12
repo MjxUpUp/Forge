@@ -28,7 +28,7 @@
 
 | 类别 | 何时正当 | 必备约束 | 代表位点（† = 已随 4.0 移除，仅作分类示例） |
 |---|---|---|---|
-| ① 事实缺失 | 交付声明缺可机器核验的事实或记录：验收未实跑或快照过期、改 SKILL.md 未记决策、需求未被验收覆盖、文档回检或代码审查未记录、checklist 未勾完、上游依赖未交付 | 逃生舱（env 或 per-task override），逃生留 checklog 并封顶 evidence Weak | acceptance-gate、skill-decisions、req-coverage、doc gate、task-complete 前置、goal-contract（拒绝文案按第 1 条②写「首发即 blocked」） |
+| ① 事实缺失 | 交付声明缺可机器核验的事实或记录：验收未实跑或快照过期、改 SKILL.md 未记决策、需求未被验收覆盖、文档回检或代码审查未记录、checklist 未勾完、上游依赖未交付 | 逃生舱（env 或 per-task override），逃生留 checklog 并封顶 evidence Weak | acceptance-gate、skill-decisions、req-coverage、doc gate、task-complete 前置、goal-contract（拒绝文案按第 1 条②写「首发即 blocked」；其中「契约路径不合法」是任务状态损坏的守卫，无逃生，出口是重开任务） |
 | ② 证据不合法 | 证据或评测自身不成立：held-out 逃逸、自报验证命令与 toollog 不符、评测 preflight 不合法、bundle 签名不符 | 同 ①；签名不符无逃生（逃生等于接受伪造） | held-out cheat-suspect、self-report、eval preflight† |
 | ③ 形态 | 拒绝命令组合形态而非操作本身，合规形态即放行 | 按第 3 条形态门禁豁免，可不配独立逃生舱；拒绝文案须写明放行形态 | gate-cmd-form† |
 | ④ 流程节奏 | 防门禁空转或脱离任务流程：门禁间无工作、未读即改、任务分支外提交 | 须有会话阻断上限（超限回落 advisory）或明确出口命令 | work-activity†、task-drift†（上限 5） |

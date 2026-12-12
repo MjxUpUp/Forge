@@ -173,3 +173,100 @@ func TestGoalContract_EscapeAndBlockedWording(t *testing.T) {
 		}
 	})
 }
+
+// 评审指出的缺口，逐项钉住：路径不合法分支、证据强度封顶、逃生记录的元数据。
+func TestGoalContract_ReviewGaps(t *testing.T) {
+	t.Run("路径不合法：有声明、写明没有豁免、设了豁免也照样拒绝", func(t *testing.T) {
+		root := t.TempDir()
+		for _, tc := range []struct {
+			name      string
+			overrides tasktypes.TaskOverrides
+		}{
+			{"没有豁免", tasktypes.TaskOverrides{}},
+			{"设置了豁免", tasktypes.TaskOverrides{GoalContract: "disable", GoalContractReason: "r"}},
+		} {
+			state := &TaskState{TaskRef: "feat/bad-path", Overrides: tc.overrides,
+				GoalContract: &tasktypes.GoalContract{Path: "../outside.md", SHA256: "x"}}
+			block := checkGoalContract(root, state)
+			if block == nil {
+				t.Fatalf("%s：路径不合法应阻断，却通过了", tc.name)
+			}
+			for _, want := range []string{"首发即 blocked", "没有豁免"} {
+				if !strings.Contains(block.Message, want) {
+					t.Errorf("%s：拒绝文案应包含 %q\n 得到: %q", tc.name, want, block.Message)
+				}
+			}
+			if strings.Contains(block.Message, "--goal-contract disable") {
+				t.Errorf("%s：这一处不接受豁免，文案不应让人去设置豁免\n 得到: %q", tc.name, block.Message)
+			}
+		}
+	})
+
+	t.Run("只有豁免标志、没有理由的任务状态不放行", func(t *testing.T) {
+		root := t.TempDir()
+		rel := writeGoal(t, root, "## Objective\n\nx\n")
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &TaskState{TaskRef: "feat/noreason",
+			GoalContract: &tasktypes.GoalContract{Path: rel, SHA256: GoalHashForTest(raw)},
+			Overrides:    tasktypes.TaskOverrides{GoalContract: "disable"}}
+		writeGoal(t, root, "## Objective\n\n改过了\n")
+		if block := checkGoalContract(root, state); block == nil {
+			t.Fatal("没有理由的豁免不应生效")
+		}
+		entries, err := checklog.LoadForTask(root, state.TaskRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.Check == checklog.CheckEscapeHatch {
+				t.Fatal("没有理由的豁免不应留下逃生舱记录")
+			}
+		}
+	})
+
+	t.Run("豁免放行后证据强度被封顶为 Weak，逃生记录的元数据齐全", func(t *testing.T) {
+		root := t.TempDir()
+		rel := writeGoal(t, root, "## Objective\n\nx\n")
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &TaskState{TaskRef: "feat/cap",
+			GoalContract: &tasktypes.GoalContract{Path: rel, SHA256: GoalHashForTest(raw)},
+			Overrides:    tasktypes.TaskOverrides{GoalContract: "disable", GoalContractReason: "目标在开工后经人确认修订"}}
+		writeGoal(t, root, "## Objective\n\n改过了\n")
+		if block := checkGoalContract(root, state); block != nil {
+			t.Fatalf("已豁免时应放行，actual: %+v", block)
+		}
+		entries, err := checklog.LoadForTask(root, state.TaskRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 加一条验收实跑，让任务在没有逃生时本来就是 Strong——封顶只可能来自逃生舱记录。
+		entries = append(entries, checklog.Entry{Check: checklog.CheckName("acceptance"), Source: checklog.EvidenceDeterministic,
+			TaskRef: state.TaskRef, Checked: true, Passed: true})
+		ec := checklog.BuildEvidenceChain(entries, state.TaskRef)
+		if !ec.UsedEscapeHatch || ec.Strength() != checklog.Weak {
+			t.Errorf("豁免放行后证据强度应被封顶为 Weak，得到 usedEscape=%v strength=%v", ec.UsedEscapeHatch, ec.Strength())
+		}
+		var sawRow bool
+		for _, e := range entries {
+			if e.Check != checklog.CheckEscapeHatch {
+				continue
+			}
+			sawRow = true
+			if got := checklog.EscapeReasonOf(&e); got != checklog.EscapeReasonOverride {
+				t.Errorf("逃生记录的原因应是任务级豁免，得到 %q", got)
+			}
+			if got := e.Meta["escape.owner"]; got != state.TaskRef {
+				t.Errorf("逃生记录的归属应是任务 ref，得到 %q", got)
+			}
+		}
+		if !sawRow {
+			t.Fatal("应有逃生舱记录")
+		}
+	})
+}
