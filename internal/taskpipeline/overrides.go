@@ -8,10 +8,11 @@ import (
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
 
-// escapeDisabled 报告 which（"work-activity"/"test-coverage"/"skill-decisions"）逃生舱
-// 对本任务是否生效。per-task Overrides 优先于 process-global env（防泄漏路径）；env 留作
-// CI/测试 fallback。调用方：work-activity 门禁（executor）、test-coverage 门禁（testcoverage）、
-// 以及 skill-decisions guardrail（executor）。
+// escapeDisabled 报告 which 逃生舱对本任务是否生效。per-task Overrides 优先于
+// process-global env（防泄漏路径）；env 留作 CI/测试 fallback。
+// 调用方：acceptance-gate（acceptance、acceptance_register）、self-report（selfreport）、
+// work-activity（executor 的 getDisableWorkActivity——现行流水线里没有门禁会调用那一支，
+// 保留是为了读旧数据时识别节奏类逃生记录）。
 func escapeDisabled(state *TaskState, which, envVar string) bool {
 	if state != nil {
 		switch which {
@@ -19,24 +20,8 @@ func escapeDisabled(state *TaskState, which, envVar string) bool {
 			if state.Overrides.WorkActivity == "disable" {
 				return true
 			}
-		case "test-coverage":
-			if state.Overrides.TestCoverage == "disable" {
-				return true
-			}
 		case "acceptance-gate":
 			if state.Overrides.AcceptanceGate == "disable" {
-				return true
-			}
-		case "skill-decisions":
-			if state.Overrides.SkillDecisions == "disable" {
-				return true
-			}
-		case "doc-gate":
-			if state.Overrides.DocGate == "disable" {
-				return true
-			}
-		case "artifact-chain":
-			if state.Overrides.ArtifactChain == "disable" {
 				return true
 			}
 		}
@@ -83,17 +68,13 @@ func taskEscapeHatchRecorded(root, taskRef string) (bool, error) {
 }
 
 const (
-	// escapeWorkActivity / escapeTestCoverage / escapeAcceptanceGate / escapeSkillDecisions: the which keys of escapeDisabled.
-	// escapeWorkActivity / escapeTestCoverage / escapeAcceptanceGate / escapeSkillDecisions: escapeDisabled 的 which 键。
+	// escapeWorkActivity / escapeAcceptanceGate: escapeDisabled 的 which 键。
 	escapeWorkActivity   = "work-activity"
-	escapeTestCoverage   = "test-coverage"
 	escapeAcceptanceGate = "acceptance-gate"
-	escapeSkillDecisions = "skill-decisions"
-	escapeDocGate        = "doc-gate"
 	// escapeSelfReport：自报一致性门禁的 which 键。v1 仅 env 逃生（上方 switch 无
 	// case——per-task override flag 留给需要时再扩 TaskOverrides 面）。
 	escapeSelfReport = "self-report"
-	// envWorkActivity: the global env for the work-activity escape hatch (executor getDisableWorkActivity).
-	// envWorkActivity: work-activity 逃生舱对应的全局 env（executor getDisableWorkActivity）。
+	// envWorkActivity：work-activity 逃生舱对应的全局 env。现行流水线里没有门禁会调用
+	// 那一支；常量留着是因为旧审计记录里出现过这个名字，判定旧数据时要认得它。
 	envWorkActivity = "FORGE_WORK_ACTIVITY"
 )

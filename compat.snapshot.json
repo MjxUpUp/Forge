@@ -433,9 +433,7 @@
         "goal-contract",
         "reason",
         "red-first",
-        "ref",
-        "skill-decisions",
-        "work-activity"
+        "ref"
       ]
     },
     {
@@ -629,12 +627,10 @@
   ],
   "escapes": [
     "FORGE_ACCEPTANCE_GATE",
-    "FORGE_GATE_PUSH",
     "FORGE_HELDOUT",
     "FORGE_MUTATION_TIMEOUT",
     "FORGE_SELF_REPORT",
     "FORGE_TASK_TREE_GUARD",
-    "FORGE_TEST_COVERAGE",
     "FORGE_WORK_ACTIVITY"
   ],
   "payload": [
@@ -1043,14 +1039,10 @@
       "origin_tool",
       "overrides",
       "overrides.acceptance_gate",
-      "overrides.artifact_chain",
-      "overrides.doc_gate",
       "overrides.goal_contract",
       "overrides.goal_contract_reason",
       "overrides.red_first",
       "overrides.red_first_reason",
-      "overrides.skill_decisions",
-      "overrides.test_coverage",
       "overrides.work_activity",
       "parent_task_ref",
       "plan",
@@ -1132,10 +1124,6 @@
     },
     {
       "file": "internal/taskpipeline/gate_message.go",
-      "count": 1
-    },
-    {
-      "file": "internal/taskpipeline/pushgate.go",
       "count": 1
     }
   ],

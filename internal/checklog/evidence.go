@@ -184,16 +184,15 @@ var verificationChecks = map[CheckName]bool{
 	// taskpipeline 的 implement 检查只留 advisory 记录（Checked=false，
 	// Source 显式写 agent-claim）。白名单保留是因为证据测试仍按 check 名
 	// 读这两条记录；真正决定分桶的是 Entry.Source，不再默认 deterministic。
-	CheckAutoCompile:                      true, // auto-compile：advisory 记录（未实跑）
-	CheckAssertion:                        true, // assertion-check：advisory 记录（未实跑）
-	CheckTaskVerify:                       true, // task-verify：门禁推进（SourceForCheck 默认 agent-claim）
-	CheckTaskComplete:                     true, // task-complete：门禁推进（同上）
-	CheckName("acceptance"):               true, // taskpipeline.CheckNameAcceptance：实跑验收标准（deterministic 不可伪造）
-	CheckName("acceptance-assert"):        true, // taskpipeline.CheckNameAcceptanceAssert：验收 v2 逐断言判定行（deterministic；guard：evidence_guard_test.go 对照 taskpipeline 源声明）
-	CheckName("test-run"):                 true, // taskpipeline.CheckNameTestRun：实跑测试套件（deterministic 不可伪造）
-	CheckName("skill-decisions-advisory"): true, // taskpipeline.CheckNameSkillDecisions：task-verify guardrail 判定
-	CheckName("mutation-sampling"):        true, // taskpipeline.CheckNameMutationSampling：变异体注入实跑（oracle-pipeline L2a——forge 亲自变异/跑测试/数杀灭）
-	CheckName("fuzz-run"):                 true, // taskpipeline.CheckNameFuzzRun：fuzz 引擎预算实跑（oracle-pipeline L2b）
+	CheckAutoCompile:               true, // auto-compile：advisory 记录（未实跑）
+	CheckAssertion:                 true, // assertion-check：advisory 记录（未实跑）
+	CheckTaskVerify:                true, // task-verify：门禁推进（SourceForCheck 默认 agent-claim）
+	CheckTaskComplete:              true, // task-complete：门禁推进（同上）
+	CheckName("acceptance"):        true, // taskpipeline.CheckNameAcceptance：实跑验收标准（deterministic 不可伪造）
+	CheckName("acceptance-assert"): true, // taskpipeline.CheckNameAcceptanceAssert：验收 v2 逐断言判定行（deterministic；guard：evidence_guard_test.go 对照 taskpipeline 源声明）
+	CheckName("test-run"):          true, // taskpipeline.CheckNameTestRun：实跑测试套件（deterministic 不可伪造）
+	CheckName("mutation-sampling"): true, // taskpipeline.CheckNameMutationSampling：变异体注入实跑（oracle-pipeline L2a——forge 亲自变异/跑测试/数杀灭）
+	CheckName("fuzz-run"):          true, // taskpipeline.CheckNameFuzzRun：fuzz 引擎预算实跑（oracle-pipeline L2b）
 }
 
 // BuildEvidenceChain is a pure function: buckets entries already belonging to a task by source.

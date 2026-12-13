@@ -9,7 +9,7 @@ import (
 
 // TestArtifactApprovalAndOverridesSerialization 钉住产物链新键的序列化承诺面
 // （schema 键只增不删的 golden 棘轮依赖这些字段落盘）：artifact_approvals 嵌套键
-// 与 overrides.artifact_chain 必须出现；反序列化回读等价（状态文件兼容性）。
+// 与 overrides.acceptance_gate 必须出现；反序列化回读等价（状态文件兼容性）。
 func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 	now := time.Now()
 	s := TaskState{
@@ -17,7 +17,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 		ArtifactApprovals: map[string]ArtifactApproval{
 			"spec": {By: "human", At: now, Hash: "abc123"},
 		},
-		Overrides: TaskOverrides{ArtifactChain: "disable"},
+		Overrides: TaskOverrides{AcceptanceGate: "disable"},
 	}
 	data, err := json.Marshal(&s)
 	if err != nil {
@@ -27,7 +27,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 		`"artifact_advisory_fired"`,
 		`"artifact_approvals"`,
 		`"artifact_approvals"."spec"`, // map 键也是承诺面（seed 填满纪律）
-		`"overrides"."artifact_chain"`,
+		`"overrides"."acceptance_gate"`,
 	} {
 		if !jsonPathPresent(data, key) {
 			t.Errorf("序列化面缺键 %s: %s", key, data)
@@ -37,7 +37,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 	if err := json.Unmarshal(data, &back); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	if !back.ArtifactAdvisoryFired || back.Overrides.ArtifactChain != "disable" {
+	if !back.ArtifactAdvisoryFired || back.Overrides.AcceptanceGate != "disable" {
 		t.Errorf("回读不等价: %+v", back)
 	}
 	apr, ok := back.ArtifactApprovals["spec"]

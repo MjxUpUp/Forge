@@ -555,7 +555,7 @@ func TestTaskImport_StripsForeignGateSignals(t *testing.T) {
 		// 字段一样被剥离。
 		now := time.Now()
 		src.CompletedAt = &now
-		src.Overrides = taskpipeline.TaskOverrides{TestCoverage: `disable`}
+		src.Overrides = taskpipeline.TaskOverrides{AcceptanceGate: `disable`}
 		if err := taskpipeline.SaveTaskState(dirA, src); err != nil {
 			t.Fatalf(`save A: %v`, err)
 		}
