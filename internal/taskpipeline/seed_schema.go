@@ -56,6 +56,10 @@ func SeedTaskStateForSchema() any {
 		// （靠放行时写下的逃生舱记录兜底），但序列化键必须在这里填满，才在承诺面里。
 		RedFirst: "disable", RedFirstReason: "r",
 		GoalContract: "disable", GoalContractReason: "r",
+		// 已废弃的四个键：对应的检查已删除、命令行不再接受，但字段还在——旧的任务状态
+		// 文件靠它们通过签名校验。序列化键只增不删，所以也要填满。
+		SkillDecisions: "disable", TestCoverage: "disable",
+		DocGate: "disable", ArtifactChain: "disable",
 	}
 	s.ExternalOrigin = tasktypes.ExternalOrigin{Tracker: "github", IssueID: "1", Identifier: "org/repo#1", URL: "u"}
 	s.Assignment = &tasktypes.Assignment{

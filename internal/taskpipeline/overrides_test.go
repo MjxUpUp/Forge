@@ -65,17 +65,17 @@ func TestEscapeDisabled_NilState(t *testing.T) {
 	}
 }
 
-// 已删除的逃生舱在 which 里不再有专属分支：任务状态里即使还留着对应的开关，
-// override 那一侧也不再起作用；env 未设时不判为生效。
-// 这条钉住「无效开关不再有专属分支」。
+// 对应检查已删除的开关，escapeDisabled 不再有它们的专属分支：即使任务状态里还留着那个
+// 开关（旧版本写出的），也不因它而判为生效。只在 env 设了的时候才按 env 回落。
+// 对照：仍然有效的 acceptance-gate 在同样条件下会生效。
 func TestEscapeDisabled_RemovedSwitchesHaveNoBranch(t *testing.T) {
-	s := &TaskState{}
-	t.Setenv("FORGE_SKILL_DECISIONS", "")
 	t.Setenv("FORGE_TEST_COVERAGE", "")
-	if escapeDisabled(s, "skill-decisions", "FORGE_SKILL_DECISIONS") {
-		t.Error("skill-decisions 没有专属分支，env 未设时不应判为生效")
-	}
+	t.Setenv("FORGE_ACCEPTANCE_GATE", "")
+	s := &TaskState{Overrides: TaskOverrides{TestCoverage: "disable", AcceptanceGate: "disable"}}
 	if escapeDisabled(s, "test-coverage", "FORGE_TEST_COVERAGE") {
-		t.Error("test-coverage 没有专属分支，env 未设时不应判为生效")
+		t.Error("test-coverage 已没有专属分支：任务状态里留着它，也不应判为生效")
+	}
+	if !escapeDisabled(s, escapeAcceptanceGate, acceptanceGateDisableEnv) {
+		t.Error("对照组：acceptance-gate 仍有专属分支，任务状态里设置了就应生效")
 	}
 }
