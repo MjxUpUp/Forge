@@ -207,14 +207,14 @@ func TestArtifactRefSourceRoundTrip(t *testing.T) {
 // 往返，并且与原始字节逐字一致。
 func TestTaskOverrides_DeprecatedKeysRoundTripForSignature(t *testing.T) {
 	// 这是旧版本实际写出的字节：omitempty 省掉了空值字段，只留下被设置过的键。
-	oldFile := []byte(`{"skill_decisions":"disable"}`)
+	oldFile := []byte(`{"skill_decisions":"disable","test_coverage":"disable","doc_gate":"disable","artifact_chain":"disable"}`)
 
 	var o TaskOverrides
 	if err := json.Unmarshal(oldFile, &o); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	if o.SkillDecisions != "disable" {
-		t.Fatalf("已废弃的键必须仍然能读出来（否则签名对不上），got %+v", o)
+	if o.SkillDecisions != "disable" || o.TestCoverage != "disable" || o.DocGate != "disable" || o.ArtifactChain != "disable" {
+		t.Fatalf("四个已废弃的键都必须仍然能读出来（否则签名对不上），got %+v", o)
 	}
 	back, err := json.Marshal(&o)
 	if err != nil {
