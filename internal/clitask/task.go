@@ -809,11 +809,14 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 	if err := requireCriteriaForChange(changeID, state.Acceptance, allowEmptyCriteria, state); err != nil {
 		return err
 	}
-	// --allow-empty-criteria 真正跳过了「带 --change 必须有判据」的拒绝：当场写一条
+	// 本次开工真正生效的豁免逃生记录先攒着，等状态落盘成功后再写——否则后续校验或
+	// SaveTaskState 失败时，任务没建成却留下孤儿的逃生记录，重试成功后会多算一次。
+	var pendingStartEscapes []*checklog.Entry
+	// --allow-empty-criteria 真正跳过了「带 --change 必须有判据」的拒绝：记一条
 	// 逃生记录，让完成事实的逃生次数与逃生舱库存、交付单统计同源（触发了才算）。
 	if state.AllowEmptyCriteria {
-		recordStartEscape(cmd, root, checklog.EscapeHatchEntry(taskpipeline.EscapeGateEmptyCriteria, checklog.EscapeReasonOverride, state.TaskRef,
-			"escape-hatch: 带 --change 启动但零验收判据（--allow-empty-criteria 显式留痕放行）"), sid, state.TaskRef)
+		pendingStartEscapes = append(pendingStartEscapes, checklog.EscapeHatchEntry(taskpipeline.EscapeGateEmptyCriteria, checklog.EscapeReasonOverride, state.TaskRef,
+			"escape-hatch: 带 --change 启动但零验收判据（--allow-empty-criteria 显式留痕放行）"))
 	}
 	if waived, _ := cmd.Flags().GetString("red-first-waived"); strings.TrimSpace(waived) != "" {
 		state.RedFirstWaived = strings.TrimSpace(waived)
@@ -852,10 +855,10 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 			if code == 0 && !allowGreen {
 				return fmt.Errorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)
 			}
-			// --allow-green 真正豁免了「开工即通过」的红记录：当场写一条逃生记录。
+			// --allow-green 真正豁免了「开工即通过」的红记录：记一条逃生记录（状态落盘后写）。
 			if code == 0 && allowGreen {
-				recordStartEscape(cmd, root, checklog.EscapeHatchEntry(taskpipeline.EscapeGateAllowGreen, checklog.EscapeReasonOverride, state.TaskRef,
-					"--allow-green 豁免：开工时红判据已经通过（exit 0），没有有效的先失败证明；命令："+run), sid, state.TaskRef)
+				pendingStartEscapes = append(pendingStartEscapes, checklog.EscapeHatchEntry(taskpipeline.EscapeGateAllowGreen, checklog.EscapeReasonOverride, state.TaskRef,
+					"--allow-green 豁免：开工时红判据已经通过（exit 0），没有有效的先失败证明；命令："+run))
 			}
 			// 失败了但没跑到测试（找不到测试文件、找不到模块、命令没有跑完）：这里只
 			// 提示不拒绝——拒绝会让任务开不了工，而真正的闸门是 task complete 的
@@ -905,6 +908,10 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 	}
 	if err := taskpipeline.SaveTaskState(root, state); err != nil {
 		return fmt.Errorf("failed to create task: %w", err)
+	}
+	// 任务状态已落盘：现在才写开工当场生效的豁免逃生记录（见上方 pendingStartEscapes）。
+	for _, row := range pendingStartEscapes {
+		recordStartEscape(cmd, root, row, sid, state.TaskRef)
 	}
 
 	// 标记为 active task（让 hook 检测无歧义）。

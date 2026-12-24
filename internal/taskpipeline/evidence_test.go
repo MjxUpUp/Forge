@@ -124,18 +124,17 @@ func TestBuildTaskEvidence_OldFormatExcusedRecord(t *testing.T) {
 	}
 }
 
-// 完成事实里的「逃生次数」只数有对应检查的开关。
+// 无效开关（对应检查已删除）不会写逃生记录，因此不计入逃生次数。
 //
 // --work-activity、--skill-decisions 对应的检查已随 task-verify 门禁在 2.0.0 删除，
-// 设置它们不会跳过任何检查。把它们算成「逃生」会让一个什么都没豁免的任务在完成时
-// 显示「逃生 1 次」——与说明这两个开关已无效的方向正好相反。
-// 对应检查已删除的另外几个开关不再是 TaskOverrides 的字段，无从计入。
+// 设置它们不会跳过任何检查，也不会有逃生记录；把它们算成「逃生」会让一个什么都没
+// 豁免的任务在完成时显示「逃生 1 次」。
 func TestBuildTaskEvidence_IneffectiveOverridesAreNotEscapes(t *testing.T) {
 	state := &TaskState{
 		TaskRef:   "feat/ineffective",
 		Overrides: tasktypes.TaskOverrides{WorkActivity: "disable"},
 	}
-	if ev := BuildTaskEvidence(".", state); ev.Escapes != 0 {
+	if ev := BuildTaskEvidence(t.TempDir(), state); ev.Escapes != 0 {
 		t.Errorf("没有对应检查的开关不应计入逃生次数，得到 %d", ev.Escapes)
 	}
 }
@@ -154,10 +153,9 @@ func TestBuildTaskEvidence_OverrideSetWithoutTriggerIsNotEscape(t *testing.T) {
 	}
 }
 
-// 「触发了才算」这条路径：任务没有设置任何按开关计数的逃生舱，但审计记录里有一条
-// 逃生记录（--red-first、--goal-contract 被触发时写入，或 2.0.0 之前用 work-activity
-// 豁免时写入）。逃生次数要把它算进去。无效开关不再计数之后，这些任务的逃生次数
-// 全靠这一步——没有测试钉住的话，它被改坏时这类逃生会悄悄从次数里消失。
+// 逃生次数 = 本任务 checklog 里实际写下的逃生记录条数（触发点写入：red-first、
+// goal-contract、allow-green、empty-criteria、env 形式等）。没有测试钉住的话，
+// 记录被改坏或漏数时逃生会悄悄从次数里消失。
 func TestBuildTaskEvidence_RecordedEscapeIsCounted(t *testing.T) {
 	root := t.TempDir()
 	state := &TaskState{TaskRef: "feat/recorded"}

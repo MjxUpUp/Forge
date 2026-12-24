@@ -143,4 +143,29 @@ func TestTaskStart_AllowEmptyCriteriaRecordsEscape(t *testing.T) {
 	if gates := escapeRowGates(t, dir, "feat/ec"); !hasGate(gates, taskpipeline.EscapeGateEmptyCriteria) {
 		t.Fatalf("--allow-empty-criteria 真正跳过拒绝时应写一条 empty-criteria 逃生记录，实际 %v", gates)
 	}
+	st, err := taskpipeline.LoadTaskState(dir, "feat/ec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev := taskpipeline.BuildTaskEvidence(dir, st); ev.Escapes != 1 {
+		t.Errorf("Escapes=%d，想要 1（empty-criteria 触发一次）", ev.Escapes)
+	}
+}
+
+// --allow-empty-criteria 传了但任务本来就有判据：没有跳过任何拒绝，不写逃生记录。
+func TestTaskStart_AllowEmptyCriteriaUnusedDoesNotRecordEscape(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "empty-criteria-unused")
+	dir := t.TempDir()
+	if out, _, code := runForge(t, dir, "init", "--mode", "medium"); code != 0 {
+		t.Fatalf("init failed (%d): %s", code, out)
+	}
+	writeReadyChange(t, dir, "demo")
+	out, _, code := runForge(t, dir, "task", "start", "--ref", "feat/ec2", "--kind", "task",
+		"--title", "空判据未触发", "--change", "demo", "--accept", "go version :: go version", "--allow-empty-criteria")
+	if code != 0 {
+		t.Fatalf("task start failed (%d): %s", code, out)
+	}
+	if gates := escapeRowGates(t, dir, "feat/ec2"); len(gates) != 0 {
+		t.Fatalf("有判据时 --allow-empty-criteria 没有跳过任何拒绝，不该写逃生记录，实际 %v", gates)
+	}
 }
