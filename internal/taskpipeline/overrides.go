@@ -42,6 +42,14 @@ func RedFirstOverridden(o tasktypes.TaskOverrides) bool {
 // EscapeGateGoalContract 是 goal 契约豁免在审计记录里使用的检查名。
 const EscapeGateGoalContract = "goal-contract"
 
+// EscapeGateAllowGreen 是 --allow-green 真正豁免了「开工即通过」的红记录时
+// 在审计记录里使用的检查名（task start 当场写）。
+const EscapeGateAllowGreen = "allow-green"
+
+// EscapeGateEmptyCriteria 是 --allow-empty-criteria 真正跳过了「带 --change
+// 启动必须有判据」的拒绝时在审计记录里使用的检查名（task start 当场写）。
+const EscapeGateEmptyCriteria = "empty-criteria"
+
 // GoalContractOverridden 报告任务的豁免设置里是否打开了 goal 契约的豁免。
 // 与 RedFirstOverridden 同理：只看 per-task Overrides，不支持环境变量——豁免放行的是
 // 「改目标等于改判据」这条阻断，必须带理由（见 TaskOverrides.GoalContractReason）。
@@ -51,20 +59,24 @@ func GoalContractOverridden(o tasktypes.TaskOverrides) bool {
 	return o.GoalContract == "disable" && strings.TrimSpace(o.GoalContractReason) != ""
 }
 
-// taskEscapeHatchRecorded 报告任务的 checklog 是否含任一 CheckEscapeHatch 条目。
-// 这是 env 形式逃生（FORGE_TEST_COVERAGE=disable 等）的封顶信号：它们经
-// escapeDisabled 绕过、不动 state.Overrides，但每个 bypass 分支都会记录逃生舱条目。
-func taskEscapeHatchRecorded(root, taskRef string) (bool, error) {
+// taskEscapeHatchCount 返回本任务 checklog 里实际写下的逃生记录条数。
+//
+// 这是「逃生次数」的唯一口径：触发了才算，按记录条数计。逃生真正放行某个门禁时
+// 由触发点写一条逃生记录（包括 task start 当场生效的 --allow-green /
+// --allow-empty-criteria），与 `task complete` 的逃生舱库存、交付单的逃生舱统计
+// 读的是同一份记录。
+func taskEscapeHatchCount(root, taskRef string) int {
 	entries, err := checklog.LoadForTask(root, taskRef)
 	if err != nil {
-		return false, err
+		return 0
 	}
+	n := 0
 	for _, e := range entries {
 		if e.Check == checklog.CheckEscapeHatch {
-			return true, nil
+			n++
 		}
 	}
-	return false, nil
+	return n
 }
 
 const (

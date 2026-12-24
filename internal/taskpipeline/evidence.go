@@ -39,23 +39,13 @@ func BuildTaskEvidence(root string, state *TaskState) *tasktypes.TaskEvidence {
 		v := *state.ReviewScore
 		ev.ReviewScore = &v
 	}
-	// 逃生次数只数有对应检查的任务级开关。--work-activity、--skill-decisions 对应的检查
-	// 已随 task-verify 门禁在 2.0.0 删除，设置它们不会跳过任何检查，不算逃生；三个早已没有
-	// 注册开关的遗留字段（test-coverage、doc-gate、artifact-chain）同理。
-	// --red-first 与 --goal-contract 不在这里数：它们是「触发了才算」，触发时会写一条逃生记录，
-	// 由下面的 taskEscapeHatchRecorded 计入。
-	if state.Overrides.AcceptanceGate != "" {
-		ev.Escapes++
-	}
-	if state.AllowGreen {
-		ev.Escapes++
-	}
-	if state.AllowEmptyCriteria {
-		ev.Escapes++
-	}
-	if recorded, err := taskEscapeHatchRecorded(root, state.TaskRef); err == nil && recorded {
-		ev.Escapes++
-	}
+	// 逃生次数统一为「触发了才算」：本任务 checklog 里实际写下的逃生记录条数。
+	// 只在任务状态里设置了开关（--acceptance-gate / --allow-green /
+	// --allow-empty-criteria 等）而没有真正放行任何门禁的，不算逃生；真正放行时
+	// 触发点会写一条逃生记录（含 task start 当场生效的 --allow-green /
+	// --allow-empty-criteria）。与 task complete 的逃生舱库存、交付单的逃生舱
+	// 统计同源。
+	ev.Escapes = taskEscapeHatchCount(root, state.TaskRef)
 	// 未测面必须总是现算（不依赖历史 Score）：逃生激活时按无视逃生的配对口径披露。
 	ev.UntestedAreas = CoveragePairingForDisclosure(root, state)
 	var open []tasktypes.Finding
