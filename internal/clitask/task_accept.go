@@ -59,7 +59,7 @@ func runTaskAccept(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no active task. Run 'forge task start' first（或用 --ref 指定任务）")
 	}
 	if state.CompletedAt != nil {
-		return fmt.Errorf("任务 %s 已完成——验收标准不可再补登（考卷必须在交付前定稿；发现问题的正确出口是开新修复任务并带上失败的验收命令）", state.TaskRef)
+		return taskpipeline.BlockedErrorf("任务 %s 已完成——验收标准不可再补登（考卷必须在交付前定稿；发现问题的正确出口是开新修复任务并带上失败的验收命令）", state.TaskRef)
 	}
 
 	criteria := taskpipeline.ParseAcceptance(args)

@@ -38,6 +38,14 @@ func GateBlocked(format string, args ...any) error {
 	return fmt.Errorf(blockedPrefix+format+"\n还债：修复后把根因与教训记进纪律层（AGENTS.md 不变量或所在技能的 SKILL-DECISIONS.md；forge skills 命令已随 core-only 移除），防同类拦截复发（拦截喂纪律层，门禁才越来越少拦）", args...)
 }
 
+// BlockedErrorf 构造「门禁阻断」错误（结论是拒绝，不是基础设施故障），消息保持
+// 原样（不加 BLOCKED: 前缀）——用于 CLI 层（task complete / 先失败证明检查 /
+// task start 拒绝）直接返回 error 的阻断分支。与 GateBlocked 同属 blockings 面的
+// 阻断位点：兼容性扫描器按 AST 统计 GateBlocked( / BlockedErrorf( 调用。
+func BlockedErrorf(format string, args ...any) error {
+	return fmt.Errorf(format, args...)
+}
+
 // GateAdvisory formats a soft, non-blocking gate signal.
 //
 // GateAdvisory 格式化软性、不阻塞的 gate 信号。caller 仍返回 nil / exit 0；

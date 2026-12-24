@@ -127,7 +127,7 @@ func runTaskHeldoutPool(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("--apply 需要活跃任务（侧车挂在任务上；纯抽取去掉 --apply 即可）")
 		}
 		if state.CompletedAt != nil {
-			return fmt.Errorf("任务已完成——保留集在交付前定稿，拒绝事后注入")
+			return taskpipeline.BlockedErrorf("任务已完成——保留集在交付前定稿，拒绝事后注入")
 		}
 		total, aerr := taskpipeline.ApplyHeldoutToTask(root, state.TaskRef, sets)
 		if aerr != nil {

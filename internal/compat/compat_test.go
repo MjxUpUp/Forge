@@ -75,20 +75,78 @@ func TestDiff_BreakingRules(t *testing.T) {
 	}
 }
 
-// TestScanBlockings 在临时树上验证源扫描的确定性与 _test 豁免。
+// TestScanBlockings 在临时树上验证阻断位点扫描：AST 只认真正的阻断构造——
+// GateBlocked / BlockedErrorf 调用、对已有条目的 Level 赋 checklog.LevelBlocked；
+// 注释、函数定义、与 GateBlocked 成对记录用的 Level: checklog.LevelBlocked 不算；
+// _test.go 豁免；输出确定性排序。
 func TestScanBlockings(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "internal", "demo")
-	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "a.go"), []byte("x := GateBlocked(\"m\")\ny := GateBlocked(\"n\")\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "b.go"), []byte("z := 1\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "c_test.go"), []byte("GateBlocked(\"t\")\n"), 0o644)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcA := "package demo\n\n" +
+		"import (\n" +
+		"\t\"example/checklog\"\n" +
+		"\t\"example/taskpipeline\"\n" +
+		")\n\n" +
+		"// GateBlocked( 出现在注释里不算位点。\n" +
+		"func GateBlocked(format string, args ...any) error { return nil }\n\n" +
+		"func BlockedErrorf(format string, args ...any) error { return nil }\n\n" +
+		"func check(e *checklog.Entry, level *checklog.Level) error {\n" +
+		"\t_ = GateBlocked(\"bare\")\n" +
+		"\t_ = taskpipeline.GateBlocked(\"qualified\")\n" +
+		"\t_ = taskpipeline.BlockedErrorf(\"k\")\n" +
+		"\te.Level = checklog.LevelBlocked\n" +
+		"\tlvl := checklog.LevelBlocked // 局部变量，不是条目 Level：不算\n" +
+		"\t_ = lvl\n" +
+		"\t*level = checklog.LevelBlocked // 非 Level 字段：不算\n" +
+		"\treturn nil\n" +
+		"}\n\n" +
+		"func record() checklog.Entry {\n" +
+		"\treturn checklog.Entry{Level: checklog.LevelBlocked} // 与 GateBlocked 成对的记录：不算\n" +
+		"}\n\n" +
+		"func derive() checklog.Level {\n" +
+		"\treturn checklog.LevelBlocked // 返回值不是阻断位点：不算\n" +
+		"}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(srcA), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package demo\n\nvar z = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "c_test.go"), []byte("package demo\n\nfunc TestX() { _ = GateBlocked(\"t\") }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srcD := "package demo\n\nimport \"example/taskpipeline\"\n\nfunc d() error { return taskpipeline.GateBlocked(\"d\") }\n"
+	if err := os.WriteFile(filepath.Join(dir, "d.go"), []byte(srcD), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sites, err := scanBlockings(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sites) != 1 || sites[0].File != "internal/demo/a.go" || sites[0].Count != 2 {
-		t.Fatalf("扫描不符（_test 应豁免）: %+v", sites)
+	// a.go：裸 GateBlocked×1 + taskpipeline.GateBlocked×1 + taskpipeline.BlockedErrorf×1 +
+	// e.Level 赋值×1 = 4；注释/函数定义/composite literal/局部变量/返回值/非 Level 字段不算。
+	// d.go：1 处；按文件路径排序。
+	if len(sites) != 2 || sites[0].File != "internal/demo/a.go" || sites[0].Count != 4 ||
+		sites[1].File != "internal/demo/d.go" || sites[1].Count != 1 {
+		t.Fatalf("扫描不符（应只认真正的阻断构造，_test 豁免，按文件排序）: %+v", sites)
+	}
+}
+
+// 源文件语法错误时不能静默跳过（否则该文件的阻断位点会从快照里消失而无信号）。
+func TestScanBlockings_ParseErrorIsVisible(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "internal", "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bad.go"), []byte("package demo\n\nfunc broken( {\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanBlockings(root); err == nil {
+		t.Fatal("语法错误的源文件应报错（fail-visible），不能静默跳过")
 	}
 }
 

@@ -95,14 +95,14 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	}
 
 	if !state.IsComplete() {
-		return fmt.Errorf("task not complete. Missing gates: %s", missingGates(state))
+		return taskpipeline.BlockedErrorf("task not complete. Missing gates: %s", missingGates(state))
 	}
 
 	// 完整性门（state-integrity-signing）：验签失败 = 状态文件在 forge 之外被改
 	// 过——其上手改的 ReviewPassed/DocReview 不得完成（2026-08-29 功能探针封的
 	// 是写入侧，这里是消费侧）。
 	if state.IntegrityBroken() {
-		return fmt.Errorf(`task complete 拒绝：任务状态文件完整性校验失败（在 forge 之外被修改——手改的 review/doc 证据不被采信）。恢复路径：forge task abort 后重新走门禁`)
+		return taskpipeline.BlockedErrorf(`task complete 拒绝：任务状态文件完整性校验失败（在 forge 之外被修改——手改的 review/doc 证据不被采信）。恢复路径：forge task abort 后重新走门禁`)
 	}
 
 	// acceptance registration pre-flight（oracle-pipeline L1，考卷层级制）：非 generic
@@ -111,7 +111,7 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	// 提取（可经 human 档业务签字）＞ start 登记 ＞ conventions 兜底 ＞ 事后补登
 	// （manual，验收单如实披露）。逃生与 freshness 检查共用 acceptance-gate 舱。
 	if ok, reasons := taskpipeline.CheckAcceptanceRegistered(root, state); !ok {
-		return fmt.Errorf(`acceptance registration 未通过（零验收标准——考卷缺位）: %s。登记出口：forge task accept "run :: expected"（本任务补登，层级 manual）；或先 forge task verify-acceptance（有 conventions 档案时自动登记默认套件）。逃生（落 checklog 审计，降 evidence 强度）: forge task override --acceptance-gate disable 或 FORGE_ACCEPTANCE_GATE=disable`,
+		return taskpipeline.BlockedErrorf(`acceptance registration 未通过（零验收标准——考卷缺位）: %s。登记出口：forge task accept "run :: expected"（本任务补登，层级 manual）；或先 forge task verify-acceptance（有 conventions 档案时自动登记默认套件）。逃生（落 checklog 审计，降 evidence 强度）: forge task override --acceptance-gate disable 或 FORGE_ACCEPTANCE_GATE=disable`,
 			strings.Join(reasons, `; `))
 	}
 
@@ -120,7 +120,7 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	// 补消费方——MCP 拆除后该字段只写不读成孤儿，本检查把它从声明层变 affordance gate。
 	// 对应 Emergence World Proof of Work：声称「验收过」必须有可验证 consumer。
 	if ok, reasons := taskpipeline.CheckAcceptanceFresh(root, state); !ok {
-		return fmt.Errorf(`acceptance pre-flight 未通过（验收未实跑/快照过期/未通过）: %s；逃生（落 checklog 审计，降 evidence 强度到 Weak；重证据任务按证据缩放豁免）: forge task override --acceptance-gate disable 或 FORGE_ACCEPTANCE_GATE=disable`,
+		return taskpipeline.BlockedErrorf(`acceptance pre-flight 未通过（验收未实跑/快照过期/未通过）: %s；逃生（落 checklog 审计，降 evidence 强度到 Weak；重证据任务按证据缩放豁免）: forge task override --acceptance-gate disable 或 FORGE_ACCEPTANCE_GATE=disable`,
 			strings.Join(reasons, `; `))
 	}
 
@@ -145,7 +145,7 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	// 双套件——防"验收后改码"staleness 的最强形态就是 complete 时再跑一次测试。
 	// 可见全过而保留集挂 = test-generalization gap（SpecBench 形态）→ 拒绝完成。
 	if ok, reasons := taskpipeline.CheckHeldoutFresh(root, state); !ok {
-		return fmt.Errorf(`held-out gap 未通过：%s——可见验收过了但保留集没过（测试泛化缺口，修真实行为而非保留集）。逃生（落 checklog 审计）: FORGE_HELDOUT=disable`,
+		return taskpipeline.BlockedErrorf(`held-out gap 未通过：%s——可见验收过了但保留集没过（测试泛化缺口，修真实行为而非保留集）。逃生（落 checklog 审计）: FORGE_HELDOUT=disable`,
 			strings.Join(reasons, `; `))
 	}
 
@@ -153,7 +153,7 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	// 轮次预算耗尽或已解决 finding 复活 = 机器侧迭代到此为止——升级人工，complete
 	// 被拦。终止权外置：耗尽后唯一出口是人（--reset-loop / abort）。
 	if loopReasons := taskpipeline.CheckLoopExhausted(root, state); len(loopReasons) > 0 {
-		return fmt.Errorf(`回环耗尽 pre-flight 未通过: %s；人工裁决出口: forge task finding --reset-loop --note "<裁决>"（审计行落地）后重试，或 forge task abort`,
+		return taskpipeline.BlockedErrorf(`回环耗尽 pre-flight 未通过: %s；人工裁决出口: forge task finding --reset-loop --note "<裁决>"（审计行落地）后重试，或 forge task abort`,
 			strings.Join(loopReasons, `; `))
 	}
 
@@ -163,7 +163,7 @@ func runTaskCompleteAt(root string, state *taskpipeline.TaskState) error {
 	// 差集只留 advisory 痕（checklog warn）。toollog 缺失（宿主遥测未接）跳过——
 	// 区分"无法验证"与"验证通过"。
 	if sr := taskpipeline.CheckSelfReport(root, state); sr.Blocked {
-		return fmt.Errorf(`self-report consistency 未通过：checklist 声称的验证命令在任务全程 Bash 记录中零证据（%s）——虚报进度的形态。修复：真实跑通声称的命令后重新 complete，或修正 checklist 描述。逃生（落 checklog 审计）: FORGE_SELF_REPORT=disable`,
+		return taskpipeline.BlockedErrorf(`self-report consistency 未通过：checklist 声称的验证命令在任务全程 Bash 记录中零证据（%s）——虚报进度的形态。修复：真实跑通声称的命令后重新 complete，或修正 checklist 描述。逃生（落 checklog 审计）: FORGE_SELF_REPORT=disable`,
 			strings.Join(sr.UnmatchedTests, `; `))
 	}
 
