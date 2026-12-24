@@ -30,10 +30,13 @@ type PreflightFail struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+// preflightTimeout 是单条判据的预跑上限。预跑只服务于「判据当场可见」，
+// 不能把 task start 挂到验收套件（go test ./... 等）跑完为止。
+// 它是变量而非常量：测试把上限临时调低，才能不依赖 15 秒的真实等待去覆盖
+// 「命令超时被中止」这条路径（见 TestRunAcceptancePreflight_RealTimeout）。
+var preflightTimeout = 15 * time.Second
+
 const (
-	// preflightTimeout 是单条判据的预跑上限。预跑只服务于「判据当场可见」，
-	// 不能把 task start 挂到验收套件（go test ./... 等）跑完为止。
-	preflightTimeout = 15 * time.Second
 	// preflightOutputLimit 是失败输出在摘要里保留的字节数——够看清第一处报错，
 	// 又不至于把 start 输出刷屏。
 	preflightOutputLimit = 300

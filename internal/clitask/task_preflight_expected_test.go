@@ -2,8 +2,10 @@ package clitask
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MjxUpUp/Forge/internal/tasktypes"
 )
@@ -81,6 +83,41 @@ func TestRunAcceptancePreflight_EmptyRunOutranksMissingExpected(t *testing.T) {
 	}
 	if !strings.Contains(pre.Fails[0].Reason, "没有运行任何测试") {
 		t.Errorf("原因应先说没有运行任何测试，得到 %q", pre.Fails[0].Reason)
+	}
+}
+
+// 真实超时路径：命令一直不结束，到了预跑上限被中止——RunAcceptancePreflight 记为
+// 不通过、退出码 -1、原因写明预跑超时及上限（不是「命令没有正常结束」或「退出码非 0」）。
+// 把上限临时调低，用一条真正会等待的命令（Windows 用 ping，其它平台用 sleep）实跑，
+// 不依赖 15 秒的真实等待。
+func TestRunAcceptancePreflight_RealTimeout(t *testing.T) {
+	old := preflightTimeout
+	preflightTimeout = 1 * time.Second
+	t.Cleanup(func() { preflightTimeout = old })
+
+	wait := "sleep 5"
+	if runtime.GOOS == "windows" {
+		wait = "ping -n 5 127.0.0.1"
+	}
+	start := time.Now()
+	pre := RunAcceptancePreflight(t.TempDir(), []tasktypes.AcceptanceCriterion{{Run: wait, Expected: "never"}})
+	if len(pre.Fails) != 1 || pre.Total != 1 || pre.Passed != 0 {
+		t.Fatalf("超时命令应有一条不通过记录，得到 %+v", pre)
+	}
+	f := pre.Fails[0]
+	if f.Exit != -1 {
+		t.Errorf("超时记录的退出码应为 -1，得到 %d", f.Exit)
+	}
+	for _, want := range []string{"预跑超时", "1 秒", "verify-acceptance 实跑时不受此限"} {
+		if !strings.Contains(f.Reason, want) {
+			t.Errorf("超时原因应包含 %q，得到 %q", want, f.Reason)
+		}
+	}
+	if strings.Contains(f.Reason, "命令没有正常结束") {
+		t.Errorf("超时不是「命令没有正常结束」，原因不应那样说：%q", f.Reason)
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Errorf("命令应在上限附近被中止，实际耗时 %v", elapsed)
 	}
 }
 
