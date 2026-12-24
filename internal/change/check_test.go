@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// CheckProblems 是 CI 与 pre-commit 共用的判据：每个未归档 change 都得有一份
-// 与当前代码和判据一致的封印证据。这几个用例钉住三件事——封印的放行、三种
-// 不合格各有理由、--staged 只查碰到的那些。
+// CheckProblems 是合并前（CI）的判据：每个未归档 change 都得有一份与当前代码
+// 和判据一致的封印证据；CheckProblemsAt 另带提交时（pre-commit）的收窄判据。
+// 这几个用例钉住——封印的放行、三种不合格各有理由、只查碰到的那些，以及
+// 两道检查时机（AtCommit / AtMerge）的差别。
 
 func TestCheckProblems_SealedPasses(t *testing.T) {
 	requireBash(t)

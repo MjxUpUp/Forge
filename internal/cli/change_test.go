@@ -331,13 +331,17 @@ func TestChangeCheck_StagedCatchesCodeOnlyAndTouchedChange(t *testing.T) {
 		t.Errorf("退化检查应说明原因：\n%s", stdout)
 	}
 
-	// 碰了 demo 自己的产物：只查它，验证失败同样拦下。
+	// 碰了 demo 自己的产物：先撤掉代码改动，让暂存区只剩 demo，验证失败同样拦下。
+	gitRun(t, root, "rm", "--cached", "--quiet", "src/main.go")
 	gitRun(t, root, "add", "spec/changes/demo/change.md")
-	_, _, err = captureOutput(t, func() error {
+	stdout, _, err = captureOutput(t, func() error {
 		return runChangeCheck(changeCheckCmd, nil)
 	})
 	if !errors.Is(err, errHardExit) {
 		t.Fatalf("--staged 碰到验证失败的 change 应拦下，got %v", err)
+	}
+	if strings.Contains(stdout, "改为检查全部 change") {
+		t.Errorf("暂存区只剩 demo 的产物时不该退化为全量检查：\n%s", stdout)
 	}
 }
 
@@ -770,7 +774,7 @@ func TestChangeNewFast_WithHumanApproval(t *testing.T) {
 // 流程走就一定提交不了。合并前的完整把关由 CI 那一侧负责（不带 --staged 的 change check）。
 //
 // TestChangeCheck_StagedAllowsUnsealedChange 是这个任务的先失败判据，刻意不拆子用例：
-// 登记的判据靠输出里的「--- PASS: <本函数名> (」判定，子用例的名字以它为前缀。
+// 登记的判据靠输出里的「--- PASS: <本函数名> (」判定。
 func TestChangeCheck_StagedAllowsUnsealedChange(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git 不可用")

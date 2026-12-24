@@ -823,11 +823,13 @@ func runChangeCheck(cmd *cobra.Command, _ []string) error {
 		return printChangeCheckSkipped(asJSON, skipped)
 	}
 	// --staged 是提交时的检查：不拦「从未封印」的 change（合并前的完整判据见不带 --staged 时）。
-	at := change.AtMerge
+	var problems []change.CheckProblem
+	var checked []string
 	if staged {
-		at = change.AtCommit
+		problems, checked, err = change.CheckProblemsAt(root, only, change.AtCommit)
+	} else {
+		problems, checked, err = change.CheckProblems(root, only)
 	}
-	problems, checked, err := change.CheckProblemsAt(root, only, at)
 	if errors.Is(err, change.ErrNoSpec) {
 		return printChangeCheckSkipped(asJSON, "spec/changes/ 还不存在——没有可检查的 change")
 	}
@@ -861,7 +863,11 @@ func runChangeCheck(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	if len(problems) == 0 {
-		fmt.Printf("✅ %d 个 change 的证据都成立：%s\n", len(checked), strings.Join(checked, ", "))
+		if staged {
+			fmt.Printf("✅ 提交时检查通过（只拦最新一次验证失败与证据失效，未封印的 change 不拦）：%s\n", strings.Join(checked, ", "))
+		} else {
+			fmt.Printf("✅ %d 个 change 的证据都成立：%s\n", len(checked), strings.Join(checked, ", "))
+		}
 		return nil
 	}
 	fmt.Printf("❌ %d 个 change 的证据不成立（共检查 %d 个）：\n", len(problems), len(checked))
@@ -869,7 +875,11 @@ func runChangeCheck(cmd *cobra.Command, _ []string) error {
 		fmt.Printf("  - %s：%s\n", p.ID, p.Reason)
 	}
 	fmt.Println()
-	fmt.Println("这是合并前的人为闸门，不是让你在循环里重试：先读证据，再决定修什么。")
+	if staged {
+		fmt.Println("提交时检查只拦「最新一次验证失败」与「证据已失效」：先读证据，修好或重跑 verify 后再提交。")
+	} else {
+		fmt.Println("这是合并前的人为闸门，不是让你在循环里重试：先读证据，再决定修什么。")
+	}
 	return errHardExit
 }
 
