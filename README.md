@@ -100,6 +100,10 @@ git add -A && git commit -m "chore: forge init"   # 让 next 看到干净工作�
 
 ```bash
 forge task start --ref feat/fix-typo --branch --title "修正文案" --agent <实现者 id>
+# ↑ 改到源码的小修还要登记先失败证明：先把测试写出来确认它因断言失败而变红，再带
+#   --accept "go test ./... -run TestXxx :: ok" --accept-red "go test ./... -run TestXxx"
+#   （红判据与绿判据必须是同一条命令）。确实无可失败之物时改用
+#   forge task start --red-first-waived "<理由>" 显式豁免（必须在开工时给出）。
 # 做完依次跑：task gate task-implement → task verify-acceptance
 #            → review pass --reviewer <该任务绑定的评审者 id> → task gate task-complete → task complete
 ```
@@ -126,9 +130,10 @@ forge task start --ref feat/my-feature --branch --change my-feature --agent <实
 ```
 
 两条 2.1 起的新默认：**实现者身份**（`--agent`）让 `review pass` 能拒绝自批；**先失败证明**
-（`--accept-red`）让 `task complete` 能证明测试在实现前确实因为断言失败而红过（没有可失败的
-场景可不登记，
-交付单会如实写「未登记」）。
+（`--accept-red`）让 `task complete` 能证明测试在实现前确实因为断言失败而红过。改到源码
+扩展名（`.go`/`.ts`/`.py` 等）的行为类改动必须登记 `--accept-red`，否则 `task complete`
+会被拦下；确实无可失败之物时在 `task start` 用 `--red-first-waived "<理由>"` 显式豁免
+（理由进交付单）。纯文档/配置改动无需登记，交付单会如实写「未登记」。
 
 带 `--change` 时那个 change 必须已 `ready`（阶段机只读文件，不写状态）；不带
 `--change` 则随时可以开工——change 可以事后补，`forge change verify` 才是它的封口。
