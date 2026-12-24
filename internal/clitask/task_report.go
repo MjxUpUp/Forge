@@ -646,9 +646,6 @@ var escapeDebtText = map[string]string{
 	// task-tree-guard 只在门禁这一层拦「任务锚在另一棵工作树上，却在当前目录过门禁」；
 	// 它不检查文件写到哪里（写入拦截那一层早已删除）。措辞按实际行为写。
 	"task-tree-guard": "错树守护经逃生关闭——门禁可能在任务锚定的工作树之外通过，门禁记录可能落在一棵空树上",
-	// gate-push 的记录不带任务 ref（internal/taskpipeline/pushgate.go），目前到不了任何任务的
-	// 交付单；留着是为了对账完整，写入方哪天带上 ref 就能用上。
-	"gate-push": "推送边界门禁经逃生跳过——未提交变更、cheat-scan、未消解的阻断都没在推送时复核",
 }
 
 // escapeNoDebt 是刻意不产债行的门禁及原因。它们仍然进库存。
@@ -682,6 +679,7 @@ func reportDisclosesRedFirstWaiver(state *taskpipeline.TaskState) bool {
 // retiredEscapeDebtText 是对应门禁已删除的写入方的说明，只为读旧数据保留：
 // 归档的 checklog 里还有这些门禁的记录，老的交付单仍要能说出它们免掉过什么。
 var retiredEscapeDebtText = map[string]string{
+	"gate-push":       "推送边界门禁经逃生跳过——未提交变更、cheat-scan、未消解的阻断都没在推送时复核（门禁已删除）",
 	"skill-decisions": "改 SKILL.md 须记决策的检查经逃生跳过——决策记录未核查（检查已删除）",
 	"unused-gate":     "internal/ 零引用导出未核查——实现了但没接线的代码经逃生进了交付",
 	"test-coverage":   "改动源码的测试配对未核查——假绿面经逃生未检验",

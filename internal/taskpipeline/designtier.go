@@ -14,6 +14,7 @@ package taskpipeline
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -270,6 +271,16 @@ func FormatDesignTierAdvice(d tasktypes.DesignTierDecision) string {
 // Pre-release and pseudo-versions (v0.0.0-2024…) are excluded by the anchored
 // tail: they point at arbitrary commits, not patch releases.
 var goModVersionLineRe = regexp.MustCompile(`^\s*(?:require\s+)?([\w.\-/]+)\s+v(\d+)\.(\d+)\.\d+(?:\+incompatible)?\s*(?://.*)?$`)
+
+// gitOut 在 root 下执行一条只读 git 命令，返回去掉首尾空白的输出；命令失败时返回空串。
+// 它原定义在已删除的 pushgate.go 里，现在只有 goModPatchOnly 用它。
+func gitOut(root string, args ...string) string {
+	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
 
 // goModPatchOnly reports whether the go.mod diff since base only bumps patch
 // versions of already-required modules (a standard change, not a new dependency).

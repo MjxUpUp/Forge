@@ -121,17 +121,11 @@ func TestBuildTaskEvidence_OldFormatExcusedRecord(t *testing.T) {
 // --work-activity、--skill-decisions 对应的检查已随 task-verify 门禁在 2.0.0 删除，
 // 设置它们不会跳过任何检查。把它们算成「逃生」会让一个什么都没豁免的任务在完成时
 // 显示「逃生 1 次」——与说明这两个开关已无效的方向正好相反。
-// 同样不计入的还有三个早已没有注册开关的遗留字段（test-coverage、doc-gate、artifact-chain）。
+// 对应检查已删除的另外几个开关不再是 TaskOverrides 的字段，无从计入。
 func TestBuildTaskEvidence_IneffectiveOverridesAreNotEscapes(t *testing.T) {
 	state := &TaskState{
-		TaskRef: "feat/ineffective",
-		Overrides: tasktypes.TaskOverrides{
-			WorkActivity:   "disable",
-			SkillDecisions: "disable",
-			TestCoverage:   "disable",
-			DocGate:        "disable",
-			ArtifactChain:  "disable",
-		},
+		TaskRef:   "feat/ineffective",
+		Overrides: tasktypes.TaskOverrides{WorkActivity: "disable"},
 	}
 	if ev := BuildTaskEvidence(".", state); ev.Escapes != 0 {
 		t.Errorf("没有对应检查的开关不应计入逃生次数，得到 %d", ev.Escapes)

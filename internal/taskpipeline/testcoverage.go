@@ -6,12 +6,6 @@ import (
 	"strings"
 )
 
-// testCoverageDisableEnv 让项目可关闭 test-coverage 门控
-// （与 FORGE_WORK_ACTIVITY 对称）。合理场景：仅文档仓库、
-// 生成代码占比高的模块、或 task 只动到 whitelist 文件。
-// CLI 在门禁失败消息里明示此逃生舱，避免被静默绕过。
-const testCoverageDisableEnv = "FORGE_TEST_COVERAGE"
-
 // sourceExts 是 test-coverage 门控认定的「源码」后缀集。
 var sourceExts = map[string]bool{
 	".go": true, ".rs": true, ".ts": true, ".tsx": true,

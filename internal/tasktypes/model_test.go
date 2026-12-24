@@ -9,7 +9,7 @@ import (
 
 // TestArtifactApprovalAndOverridesSerialization 钉住产物链新键的序列化承诺面
 // （schema 键只增不删的 golden 棘轮依赖这些字段落盘）：artifact_approvals 嵌套键
-// 与 overrides.artifact_chain 必须出现；反序列化回读等价（状态文件兼容性）。
+// 与 overrides.acceptance_gate 必须出现；反序列化回读等价（状态文件兼容性）。
 func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 	now := time.Now()
 	s := TaskState{
@@ -17,7 +17,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 		ArtifactApprovals: map[string]ArtifactApproval{
 			"spec": {By: "human", At: now, Hash: "abc123"},
 		},
-		Overrides: TaskOverrides{ArtifactChain: "disable"},
+		Overrides: TaskOverrides{AcceptanceGate: "disable"},
 	}
 	data, err := json.Marshal(&s)
 	if err != nil {
@@ -27,7 +27,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 		`"artifact_advisory_fired"`,
 		`"artifact_approvals"`,
 		`"artifact_approvals"."spec"`, // map 键也是承诺面（seed 填满纪律）
-		`"overrides"."artifact_chain"`,
+		`"overrides"."acceptance_gate"`,
 	} {
 		if !jsonPathPresent(data, key) {
 			t.Errorf("序列化面缺键 %s: %s", key, data)
@@ -37,7 +37,7 @@ func TestArtifactApprovalAndOverridesSerialization(t *testing.T) {
 	if err := json.Unmarshal(data, &back); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	if !back.ArtifactAdvisoryFired || back.Overrides.ArtifactChain != "disable" {
+	if !back.ArtifactAdvisoryFired || back.Overrides.AcceptanceGate != "disable" {
 		t.Errorf("回读不等价: %+v", back)
 	}
 	apr, ok := back.ArtifactApprovals["spec"]
@@ -195,5 +195,33 @@ func TestArtifactRefSourceRoundTrip(t *testing.T) {
 	var back ArtifactRef
 	if err := json.Unmarshal(data, &back); err != nil || back.Source != "docs/surveys/x.md" {
 		t.Fatalf("Source must round-trip, got %+v (%v)", back, err)
+	}
+}
+
+// 旧版本写出的任务状态里带着这些 overrides 键。任务状态带有签名，签名是对这个结构体
+// 序列化后的字节计算的：如果某个字段被删掉，旧文件解码后那个键就没了，重新编码的
+// 字节与签名对不上，forge 会把一个没被改过的文件报成「在 forge 之外被修改」。
+//
+// 对应的检查已经删除、命令行也不再接受这些开关，所以字段以「已废弃」的形式保留——
+// 它们唯一的用处就是让旧文件的签名能对上。这条测试守住这一点：已废弃的键必须能原样
+// 往返，并且与原始字节逐字一致。
+func TestTaskOverrides_DeprecatedKeysRoundTripForSignature(t *testing.T) {
+	// 这是旧版本实际写出的字节：omitempty 省掉了空值字段，只留下被设置过的键。
+	oldFile := []byte(`{"skill_decisions":"disable","test_coverage":"disable","doc_gate":"disable","artifact_chain":"disable"}`)
+
+	var o TaskOverrides
+	if err := json.Unmarshal(oldFile, &o); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if o.SkillDecisions != "disable" || o.TestCoverage != "disable" || o.DocGate != "disable" || o.ArtifactChain != "disable" {
+		t.Fatalf("四个已废弃的键都必须仍然能读出来（否则签名对不上），got %+v", o)
+	}
+	back, err := json.Marshal(&o)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	// 签名校验比较的是字节，所以要求逐字一致，而不只是「等价」。
+	if string(back) != string(oldFile) {
+		t.Fatalf("已废弃的键必须原样往返，否则旧任务状态的签名校验会失败：\n 得到 %s\n 原文 %s", back, oldFile)
 	}
 }

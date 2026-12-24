@@ -28,7 +28,6 @@ type TestCapability struct {
 	Stack     string   // 探测到的 stack：go/rust/node/python；空串为未识别
 	Recommend string   // 该 stack 的推测运行命令；未识别为空串
 	Scanned   int      // 总扫描文件数
-	Disabled  bool     // FORGE_TEST_COVERAGE=disable 跳过扫描时为 true
 }
 
 // e2ePathMarkers 标识 integration/end-to-end 测试目录。沿用已删除的 verify-before-stop.sh
@@ -62,13 +61,9 @@ const capabilitySampleCap = 5
 // walk），报告存在哪些可跑测试，并给一个推测执行命令。纯能力检测——绝不看本
 // task 改了什么（那是 CheckTestCoverage 的活）。
 //
-// 遵从 FORGE_TEST_COVERAGE=disable：该 env 是项目「我不做测试纪律」的信号
-// （由 test-coverage 逃生舱设置），此时再 nag 跑测试与它相悖。disable 时跳过
-// 扫描（Disabled=true），不发 advisory。
+// 这个入口在现行流水线里没有调用者（它原先挂在已删除的 task-verify 门禁上）；
+// 底下的 detectStackAndCmd 仍被测试执行器用来推测测试命令。
 func CheckTestCapability(root string) TestCapability {
-	if os.Getenv(testCoverageDisableEnv) == "disable" {
-		return TestCapability{Disabled: true}
-	}
 
 	files := repoFileList(root)
 	cap := TestCapability{Scanned: len(files)}
@@ -226,9 +221,6 @@ func fileExists(path string) bool {
 //
 // Detail 返回扫描结果的单行 checklog 摘要。
 func (c TestCapability) Detail() string {
-	if c.Disabled {
-		return "skipped: FORGE_TEST_COVERAGE=disable"
-	}
 	if !c.HasTests {
 		return fmt.Sprintf("no test files found (scanned %d)", c.Scanned)
 	}

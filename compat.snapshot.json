@@ -433,9 +433,7 @@
         "goal-contract",
         "reason",
         "red-first",
-        "ref",
-        "skill-decisions",
-        "work-activity"
+        "ref"
       ]
     },
     {
@@ -629,12 +627,10 @@
   ],
   "escapes": [
     "FORGE_ACCEPTANCE_GATE",
-    "FORGE_GATE_PUSH",
     "FORGE_HELDOUT",
     "FORGE_MUTATION_TIMEOUT",
     "FORGE_SELF_REPORT",
     "FORGE_TASK_TREE_GUARD",
-    "FORGE_TEST_COVERAGE",
     "FORGE_WORK_ACTIVITY"
   ],
   "payload": [
@@ -1132,10 +1128,6 @@
     },
     {
       "file": "internal/taskpipeline/gate_message.go",
-      "count": 1
-    },
-    {
-      "file": "internal/taskpipeline/pushgate.go",
       "count": 1
     }
   ],

@@ -94,7 +94,9 @@ func TestCheckTestCapability_NoTests(t *testing.T) {
 	}
 }
 
-func TestCheckTestCapability_Disabled(t *testing.T) {
+// FORGE_TEST_COVERAGE 原先让这个扫描整体跳过。测试覆盖门禁早已删除，这个环境变量
+// 现在没有任何读取处——设了它也不再影响扫描。
+func TestCheckTestCapability_IgnoresRemovedEscape(t *testing.T) {
 	t.Setenv("FORGE_TEST_COVERAGE", "disable")
 	root := t.TempDir()
 	writeRepoFile(t, root, "go.mod", "module test\n\ngo 1.21\n")
@@ -102,14 +104,8 @@ func TestCheckTestCapability_Disabled(t *testing.T) {
 
 	cap := CheckTestCapability(root)
 
-	if !cap.Disabled {
-		t.Fatalf("Disabled=false, want true (FORGE_TEST_COVERAGE=disable skips scan)")
-	}
-	if cap.HasTests {
-		t.Errorf("HasTests=true under disable, want false (scan skipped)")
-	}
-	if !strings.Contains(cap.Detail(), "disable") {
-		t.Errorf("Detail=%q should note disable", cap.Detail())
+	if !cap.HasTests {
+		t.Fatalf("HasTests=false under FORGE_TEST_COVERAGE=disable, want true（这个环境变量已没有读取处，扫描不应被跳过）")
 	}
 }
 
