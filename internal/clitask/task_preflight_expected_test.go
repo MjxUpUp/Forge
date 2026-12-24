@@ -1,6 +1,7 @@
 package clitask
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -40,11 +41,14 @@ func TestRunAcceptancePreflight_ExpectedIsChecked(t *testing.T) {
 }
 
 // 测试还不存在时 go test 退出码是 0。预跑要认出这种空跑，不能把它算作通过。
-// 必须在仓库里执行：放在空目录里 go 会因为找不到模块而退出码 1，那样测试会因为
-// 「命令失败」通过，根本没有走到识别空跑的那一支。
+// 用例跑在一个自带 go.mod、只依赖标准库的临时 module 里：空目录会因找不到模块
+// 退出 1，而仓库包会依赖模块缓存（CI 冷缓存 + TestMain 隔离 HOME 时下载 cobra
+// 超过 15 秒预跑上限）。临时 module 离线可跑，判定才落在「识别空跑」这一支。
 func TestRunAcceptancePreflight_SelectorMatchingNothingIsNotPass(t *testing.T) {
-	pre := RunAcceptancePreflight(filepath.Join("..", ".."), []tasktypes.AcceptanceCriterion{
-		{Run: "go test -v -count=1 ./internal/clitask/ -run TestZZDoesNotExistAnywhere"},
+	isolateGoModuleCache(t)
+	relaxPreflightTimeout(t)
+	pre := RunAcceptancePreflight(emptyRunFixture(t), []tasktypes.AcceptanceCriterion{
+		{Run: "go test -v -count=1 . -run TestZZDoesNotExistAnywhere"},
 	})
 	if len(pre.Fails) != 1 || pre.Fails[0].Exit != 0 {
 		t.Fatalf("空跑的判据应记为不通过，且命令本身的退出码是 0（否则测的不是空跑），得到 %+v", pre.Fails)
@@ -52,6 +56,46 @@ func TestRunAcceptancePreflight_SelectorMatchingNothingIsNotPass(t *testing.T) {
 	if !strings.Contains(pre.Fails[0].Reason, "没有运行任何测试") {
 		t.Errorf("不通过的原因应写明没有运行任何测试，得到 %q", pre.Fails[0].Reason)
 	}
+}
+
+// isolateGoModuleCache 模拟冷缓存 runner：模块缓存指向空目录、禁止联网下载。
+// 预跑用例若依赖仓库模块缓存（cobra 等），会因下载失败或超时变红；判据本身
+// 只该依赖标准库，才能在任何 runner 上稳定得到「选择器没有匹配到测试」。
+func isolateGoModuleCache(t *testing.T) {
+	t.Helper()
+	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOSUMDB", "off")
+	// 本地工作树可能有 vendor/（CI 没有）：强制 module 模式才能复现冷缓存。
+	t.Setenv("GOFLAGS", "-mod=mod")
+	// 离线契约：工具链不匹配时也不要尝试联网下载。
+	t.Setenv("GOTOOLCHAIN", "local")
+}
+
+// relaxPreflightTimeout 放宽预跑上限：用例要证明的是「真实 go test 空跑会被识别」，
+// 而不是 15 秒上限本身。CI 上 TestMain 重定向 HOME 会让子进程 GOCACHE 变冷，
+// 重新编译标准库在低核 runner 上可能耗去数秒，收紧超时会把环境慢误报成用例失败。
+// 全包测试串行（无 t.Parallel），临时改包级变量后由 t.Cleanup 还原。
+func relaxPreflightTimeout(t *testing.T) {
+	t.Helper()
+	old := preflightTimeout
+	preflightTimeout = 2 * time.Minute
+	t.Cleanup(func() { preflightTimeout = old })
+}
+
+// emptyRunFixture 建一个只依赖标准库的临时 module：里面有一个真实测试，但 -run
+// 选择器匹配不到它。不依赖仓库模块缓存，也不触发任何依赖下载。
+func emptyRunFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/preflightfixture\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatalf("write go.mod: %v", err)
+	}
+	const testFile = "package preflightfixture\n\nimport \"testing\"\n\nfunc TestPlaceholder(t *testing.T) {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "placeholder_test.go"), []byte(testFile), 0o644); err != nil {
+		t.Fatalf("write placeholder_test.go: %v", err)
+	}
+	return dir
 }
 
 // 命令不存在：原因写明是命令没有正常结束，而不是超时。
@@ -75,8 +119,10 @@ func TestRunAcceptancePreflight_NotFinishedHasItsOwnReason(t *testing.T) {
 // 判定顺序本身在 TestPreflightReason_Order 里逐项测，这里确认真实的 go test 输出
 // 确实走进那一支。
 func TestRunAcceptancePreflight_EmptyRunOutranksMissingExpected(t *testing.T) {
-	pre := RunAcceptancePreflight(filepath.Join("..", ".."), []tasktypes.AcceptanceCriterion{
-		{Run: "go test -v -count=1 ./internal/clitask/ -run TestZZDoesNotExistAnywhere", Expected: "--- PASS: TestZZDoesNotExistAnywhere ("},
+	isolateGoModuleCache(t)
+	relaxPreflightTimeout(t)
+	pre := RunAcceptancePreflight(emptyRunFixture(t), []tasktypes.AcceptanceCriterion{
+		{Run: "go test -v -count=1 . -run TestZZDoesNotExistAnywhere", Expected: "--- PASS: TestZZDoesNotExistAnywhere ("},
 	})
 	if len(pre.Fails) != 1 {
 		t.Fatalf("空跑且缺期望输出的判据应有不通过记录，得到 %+v", pre.Fails)
