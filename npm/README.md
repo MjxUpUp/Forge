@@ -47,8 +47,11 @@ forge **没有宿主层**：不分发宿主插件、不写宿主配置。任务�
 每个开发任务走两道门禁并实跑验收：
 
 ```bash
-forge task start --ref feat/add-login --branch --accept "go test ./... :: ok"
-# ↑ --branch 要求当前在 main/master 上：它从那里创建任务分支，并把当前检出切换到它。
+forge task start --ref feat/add-login --branch --accept "go test ./... :: ok" \
+  --accept-red "go test ./... -run TestLogin"
+# ↑ --accept-red 登记开工时应当失败的先失败判据（行为类改动不登记会被 task complete 拦下）；
+#   确实无可失败之物时改用 --red-first-waived "<理由>" 显式豁免。
+#   --branch 要求当前在 main/master 上：它从那里创建任务分支，并把当前检出切换到它。
 #   它需要干净的工作树：有未提交的改动（含未跟踪的新文件）时会拒绝执行——
 #   否则这些改动会被一起带到新分支上。先把它们提交（git add -A && git commit），
 #   只暂存不提交也会被拒绝。

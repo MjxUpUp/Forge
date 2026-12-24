@@ -46,7 +46,10 @@ forge change verify demo         # 实跑判据 → 封印证据到 evidence/<UT
 ## 日常使用（任务门禁）
 
 ```bash
-forge task start --ref feat/xxx --branch --title "描述" --accept "go test ./... :: ok"
+forge task start --ref feat/xxx --branch --title "描述" --accept "go test ./... :: ok" \
+  --accept-red "go test ./... -run TestXxx"
+# --accept-red：开工时应当失败的先失败判据（行为类改动不登记会被 task complete 拦下；
+#   确实无可失败之物时改用 --red-first-waived "<理由>" 显式豁免）
 # AI 工作（门禁由下面的命令显式驱动）
 forge task gate task-implement     # 门禁1：实现（确有代码改动）
 forge task verify-acceptance       # 实跑验收判据，记录确定性证据
