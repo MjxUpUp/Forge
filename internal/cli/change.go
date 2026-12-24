@@ -122,7 +122,7 @@ var changeCheckCmd = &cobra.Command{
 	Use:   "check [--staged] [--json]",
 	Short: "检查每个未归档 change 的证据是否成立（合并前的判据；--staged 是提交时的判据）",
 	Long: `每个未归档 change 在合并前都必须有一份与当前代码和判据一致的封印证据，
-否则退出码 2。这不是"检查有没有写文档"，是"别把没验证过的改动合进去"：
+否则退出码 1。这不是"检查有没有写文档"，是"别把没验证过的改动合进去"：
 
   forge change check            # 全部未归档 change（CI 用）：未封印、验证失败、证据失效都拦
   forge change check --staged   # pre-commit 用：只看暂存区；提交时不拦「从未封印」的
@@ -573,9 +573,9 @@ func runChangeVerify(cmd *cobra.Command, args []string) error {
 	if fc := firstFailure(res.Summary.Checks); fc != nil {
 		fmt.Printf("   先修这一条：[%d] %s\n", fc.Index, firstLine(fc.Command))
 	}
-	// 验收未通过是"门禁结论"，不是用法错误：走 errHardExit 哨兵 → exit 2。
-	// 普通 error 会变成 exit 1，调用方（hook、脚本）容易把它当成"命令跑挂了"
-	// 而 fail-open 放行——门禁必须用退出码把结论说清楚。
+	// 验收未通过是"门禁结论"：走 errHardExit 哨兵——Execute 映射为 exit 1 且
+	// 不额外回显错误行（结论已由上方输出）。退出码契约统一为 1（与普通错误
+	// 相同），2 只留给内部崩溃（panic）。
 	return errHardExit
 }
 

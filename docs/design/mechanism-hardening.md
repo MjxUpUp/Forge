@@ -36,9 +36,9 @@
 
 - **设计**：新包 `internal/compat`：
   - `forge compat snapshot [--out]`：**确定性**快照（排序键、无时间戳）——六面：①命令树（walk rootCmd：每命令的 path+flags，docsconsistency 树已注册）；②CheckName roster（checklog 侧新增 `AllCheckNames()`——需枚举：检查 types.go 常量的收集方式，若无常量枚举器则用反射/列表——实现时以显式列表 + guard 对齐）；③逃生舱 roster（FORGE_* env 清单——显式列表+守卫）；④内嵌载荷（skills 两棵树 name+sha256——复用 inventory 逻辑轻量版）；⑤schema 形状（seeded TaskState/Entry/ToolCall 序列化后的键集合，不含值）；⑥blocking 位点（扫 internal/**/*.go 中 `GateBlocked(` 与 `LevelBlocked` 出现的 file:count——源扫描，确定性）。
-  - `forge compat report --base <ref>`：`git show <ref>:compat.snapshot.json` vs 当前实算——逐面分类 added/removed/changed；**破坏性判级**：命令/flag/schema 键/CheckName/载荷项的 removed 或 changed → BLOCKED 级（exit 2，errHardExit 式哨兵）；added → warn 级（提示"新面，建议 README/承诺表同步"）；blocking-sites 增加 → warn 级（"新 BLOCKED 位点，须按文案契约附预告版本"）。输出每面附**检测边界**（诚实呈现：工件 diff 已知盲区按调研写明）。
+  - `forge compat report --base <ref>`：`git show <ref>:compat.snapshot.json` vs 当前实算——逐面分类 added/removed/changed；**破坏性判级**：命令/flag/schema 键/CheckName/载荷项的 removed 或 changed → BLOCKED 级（exit 1，errHardExit 式哨兵）；added → warn 级（提示"新面，建议 README/承诺表同步"）；blocking-sites 增加 → warn 级（"新 BLOCKED 位点，须按文案契约附预告版本"）。输出每面附**检测边界**（诚实呈现：工件 diff 已知盲区按调研写明）。
   - golden：`compat.snapshot.json` 提交仓根，守卫测试 `TestCompatSnapshotMatchesGolden`（当前实算 == 入库 golden——任何面变更必须显式重生成，棘轮哲学）。
-- **验收**：确定性测试（两次实算字节一致）；golden 守卫；report 对"删一个 CheckName/加一个 flag"的夹具快照能正确分级；exit code 契约（0/2）。
+- **验收**：确定性测试（两次实算字节一致）；golden 守卫；report 对"删一个 CheckName/加一个 flag"的夹具快照能正确分级；exit code 契约（0/1）。
 
 ## P2-1 指纹分流 v1（声明 + 回读；GODEBUG 骨架的轻量版）
 

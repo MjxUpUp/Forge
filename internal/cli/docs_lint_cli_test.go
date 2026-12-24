@@ -47,7 +47,7 @@ func TestCollectLintTargetsExplicitPaths(t *testing.T) {
 }
 
 // TestRunDocsLintHardFailureReturnsSentinel 钉住退出码重构：lint 硬失败必须以
-// errHardExit 哨兵浮出（由 Execute 映射为 exit 2），而不是 RunE 内 os.Exit(2)
+// errHardExit 哨兵浮出（由 Execute 映射为 exit 1），而不是 RunE 内 os.Exit(2)
 // ——os.Exit 会跳过 cobra 链上的所有 defer 与 Execute 的 panic 恢复盘。干净文件
 // 返回 nil。用 errors.As 匹配哨兵，包装后仍可命中。
 func TestRunDocsLintHardFailureReturnsSentinel(t *testing.T) {
@@ -70,6 +70,6 @@ func TestRunDocsLintHardFailureReturnsSentinel(t *testing.T) {
 	err := runDocsLint(nil, []string{hard})
 	var hex *hardExitError
 	if !errors.As(err, &hex) {
-		t.Fatalf("hard failure: err = %v, want errHardExit sentinel (Execute maps it to exit 2)", err)
+		t.Fatalf("hard failure: err = %v, want errHardExit sentinel (Execute maps it to exit 1)", err)
 	}
 }

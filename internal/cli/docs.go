@@ -108,9 +108,8 @@ func runDocsLint(cmd *cobra.Command, args []string) error {
 	if hardCount > 0 {
 		// 此前是 os.Exit(2)——它会绕过 cobra 链上所有 defer 清理，也绕过 Execute
 		// 的 panic 恢复盘（os.Exit 不执行 defer）。返回 errHardExit 哨兵让这些安全
-		// 网保持生效；Execute 映射为 exit 2（结论已在上方打印——不加多余 stderr 行）。
-		// 退出码契约不变（阶段 D 起没有 hook 宿主，消费方是 CI/脚本）：
-		// `forge docs lint` 0=通过 / 2=硬失败。
+		// 网保持生效；Execute 映射为 exit 1（结论已在上方打印——不加多余 stderr 行）。
+		// 退出码契约（统一为 1，2 只留给内部崩溃）：`forge docs lint` 0=通过 / 1=硬失败。
 		return errHardExit
 	}
 	return nil

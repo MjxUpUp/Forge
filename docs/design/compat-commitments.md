@@ -2,7 +2,7 @@
 
 状态：生效中（3.0 core-only 收窄后）。历史裁决与预算记账已移入 [docs/archive/compat-rulings-2026.md](../archive/compat-rulings-2026.md)。
 
-本文是 forge 对外的兼容契约——三向 × 三档承诺矩阵 + 门禁文案契约。机械执法点：`forge compat snapshot`（实算七面并重钉 `compat.snapshot.json`）与 `forge compat report --base <ref>`（对比基线与当前实算，破坏性变更 exit 2）；两者都使任何面变更显式可见。分发面另有 `TestNpmPlatformVersionsAligned`（wrapper 与平台子包版本对齐）。
+本文是 forge 对外的兼容契约——三向 × 三档承诺矩阵 + 门禁文案契约。机械执法点：`forge compat snapshot`（实算七面并重钉 `compat.snapshot.json`）与 `forge compat report --base <ref>`（对比基线与当前实算，破坏性变更 exit 1）；两者都使任何面变更显式可见。分发面另有 `TestNpmPlatformVersionsAligned`（wrapper 与平台子包版本对齐）。
 
 ## 零、先看：破坏性收窄的历史（读旧文档前必看）
 
@@ -15,7 +15,7 @@
 | 方向 \ 档位 | 强承诺（破坏即 bug） | 弱承诺（尽力 + 行为变更公告） | 不承诺（显式排除） |
 |---|---|---|---|
 | **对下：数据面**（checklog.jsonl / toollog / TaskState） | 已落盘数据永远可读：append-only + legacy 字段兜底 + 惰性重推导；**序列化键只增不删不改名**（compat golden 守卫） | 语义推导规则可随版本演进（同一行数据在不同版本读出的 Strength 可变——审计视角的已知属性） | 历史行的显示排版 / 未文档化内部字段 |
-| **对下：命令面**（CLI 命令与 flag，自 4.0.0 起） | 命令与 flag **只增不删不改名**（compat golden 守卫；删除/改名须走 §二 的预告流程；历史删除见 §零） | flag 语义收紧（advisory→blocked）按 §二 文案契约带预告版本 | 输出文本排版（porcelain 可变，Git 惯例）；退出码契约固定：0=过 / 2=BLOCKED / 1=故障 |
+| **对下：命令面**（CLI 命令与 flag，自 4.0.0 起） | 命令与 flag **只增不删不改名**（compat golden 守卫；删除/改名须走 §二 的预告流程；历史删除见 §零） | flag 语义收紧（advisory→blocked）按 §二 文案契约带预告版本 | 输出文本排版（porcelain 可变，Git 惯例）；退出码契约固定：0=通过 / 1=未通过、阻断或普通错误 / 2=仅内部崩溃（panic） |
 | **分发面**（npm） | wrapper 与平台子包版本逐版本互锁（CI 守卫 `TestNpmPlatformVersionsAligned`） | release-please 驱动 semver | — |
 
 ## 二、门禁文案契约（advisory → blocked 的预告纪律）

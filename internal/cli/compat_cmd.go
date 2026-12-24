@@ -49,15 +49,15 @@ var compatSnapshotCmd = &cobra.Command{
 
 var compatReportCmd = &cobra.Command{
 	Use:   "report [--base <ref>] [--json]",
-	Short: "对比基线快照与当前实算：破坏性变更 exit 2（cargo-semver-checks 契约）",
+	Short: "对比基线快照与当前实算：破坏性变更 exit 1（cargo-semver-checks 契约）",
 	Long: `forge compat report 加载 git show <base>:compat.snapshot.json 与当前实算对比：
-命令的参数按集合比较：只新增参数 → 变更、非破坏性；删除参数（改名即删除加新增）→ 破坏性（exit 2）；
-删除命令、检查名、逃生舱、载荷或 schema 的字段 → 破坏性（exit 2）；
+命令的参数按集合比较：只新增参数 → 变更、非破坏性；删除参数（改名即删除加新增）→ 破坏性（exit 1）；
+删除命令、检查名、逃生舱、载荷或 schema 的字段 → 破坏性（exit 1）；
 载荷（SKILL.md）的内容变化 → 变更、非破坏性；
 added → 提示同步 README/承诺表；blockings 增加 → 提示按文案契约附预告版本。
 
-退出码：0=无破坏性变更；2=有破坏性变更（BLOCKED 契约）；1=工具故障
-（基线缺失等——与"违规"分开，cargo-semver-checks 的 0/100/101 本地化）。`,
+退出码：0=无破坏性变更；1=有破坏性变更或工具故障（基线缺失等）——
+退出码统一为 1，2 只留给内部崩溃（panic）。`,
 	RunE: runCompatReport,
 }
 
@@ -132,9 +132,9 @@ func runCompatReport(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if breaking > 0 {
-		// 退出码契约（命令 Long/README/承诺表：0=过 / 2=破坏性 / 1=工具故障）：
-		// 结论已由上方清单打印，走 errHardExit 哨兵（对抗审查 blocker——普通
-		// error 会落 exit 1，契约虚设）。
+		// 退出码契约（命令 Long/README/承诺表：0=过 / 1=破坏性或工具故障）：
+		// 结论已由上方清单打印，走 errHardExit 哨兵（Execute 映射为 exit 1，
+		// 不额外回显错误行）。
 		return errHardExit
 	}
 	if len(changes) > 0 {

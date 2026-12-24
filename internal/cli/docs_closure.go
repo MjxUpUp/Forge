@@ -27,7 +27,7 @@ var docsClosureCmd = &cobra.Command{
   - 只报「路径开头就对不上」的引用（整条命令被删或改名）；
   - 同一行写了「已删除 / 已移除 / deprecated」的按历史语境豁免。
 
---strict 下有漂移即 exit 2。它不阻断 verify 封印（封印只认判据实跑），
+--strict 下有漂移即 exit 1。它不阻断 verify 封印（封印只认判据实跑），
 但会进 verify 摘要：文档教了不存在的动作，是 review 该看到的事实。`,
 	RunE: runDocsClosure,
 }

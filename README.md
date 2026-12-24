@@ -38,7 +38,7 @@ forge task verify-acceptance    # 实跑验收标准 → 不可伪造的 determi
 forge task report --ref feat/demo # 交付单：判据结果 + 证据强度 + 未验证面
 ```
 
-跑 `forge change check` 可在任何机器上自检仓库契约与证据是否自洽（退出码 0/2），它既是 CI 的闸门，也是仓库自带可选 pre-commit 脚本调用的同一条检查（forge 不安装 hook）。
+跑 `forge change check` 可在任何机器上自检仓库契约与证据是否自洽（退出码 0/1），它既是 CI 的闸门，也是仓库自带可选 pre-commit 脚本调用的同一条检查（forge 不安装 hook）。
 
 ## 🎯 它补的是哪一层
 
@@ -299,7 +299,7 @@ find ~/.forge/projects -maxdepth 2 -name protocol.yml -delete
 ### 升级后的自检
 
 ```bash
-forge change check                 # 每个仓库：契约与证据自洽，退出码 0/2
+forge change check                 # 每个仓库：契约与证据自洽，退出码 0/1
 forge status                       # 任务管道：应显示两道门禁
 ```
 
