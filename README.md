@@ -102,7 +102,8 @@ git add -A && git commit -m "chore: forge init"   # 让 next 看到干净工作�
 forge task start --ref feat/fix-typo --branch --title "修正文案" --agent <实现者 id>
 # ↑ 改到源码的小修还要登记先失败证明：先把测试写出来确认它因断言失败而变红，提交后
 #   再带 --accept "go test ./... -run TestXxx :: ok" --accept-red "go test ./... -run TestXxx"
-#   （红判据与绿判据必须是同一条命令；--branch 要求干净工作树，测试先提交，或改用 --worktree）。
+#   （红判据与绿判据必须是同一条命令；--branch 要求干净工作树，测试先提交；或去掉 --branch
+#   在当前检出直接开工——--worktree 同样从基线检出，测试仍需先提交）。
 #   确实无可失败之物时改用 forge task start --red-first-waived "<理由>" 显式豁免（必须在开工时给出）。
 # 做完依次跑：task gate task-implement → task verify-acceptance
 #            → review pass --reviewer <该任务绑定的评审者 id> → task gate task-complete → task complete
