@@ -1103,11 +1103,23 @@
       "count": 2
     },
     {
+      "file": "internal/clitask/task.go",
+      "count": 1
+    },
+    {
+      "file": "internal/clitask/task_accept.go",
+      "count": 1
+    },
+    {
       "file": "internal/clitask/task_complete.go",
       "count": 7
     },
     {
       "file": "internal/clitask/task_gate.go",
+      "count": 4
+    },
+    {
+      "file": "internal/clitask/task_heldoutpool.go",
       "count": 1
     },
     {

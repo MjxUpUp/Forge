@@ -853,7 +853,7 @@ func runTaskStart(cmd *cobra.Command, args []string) error {
 				NoTestRan: noTest, TestRanJudged: code != 0,
 			})
 			if code == 0 && !allowGreen {
-				return fmt.Errorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)
+				return taskpipeline.BlockedErrorf("先失败证明不成立：%q 在开工时已经通过（exit 0）——它证明不了新行为先失败过。换成针对新行为的判据，或确认这是回归修复后用 --allow-green 显式留痕", run)
 			}
 			// --allow-green 真正豁免了「开工即通过」的红记录：记一条逃生记录（状态落盘后写）。
 			if code == 0 && allowGreen {

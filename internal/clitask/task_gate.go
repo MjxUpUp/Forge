@@ -420,7 +420,7 @@ func runTaskVerifyAcceptanceAt(root, explicitRef string, trustForeign bool) erro
 			fmt.Printf("  [%d] %s\n", i+1, c.Run)
 		}
 		fmt.Println("人工审阅以上命令后，在真人终端中加 --trust-foreign 重新执行；确认无害前不要受信。")
-		return fmt.Errorf("acceptance commands are foreign-marked; review them then re-run with --trust-foreign in a human terminal")
+		return taskpipeline.BlockedErrorf("acceptance commands are foreign-marked; review them then re-run with --trust-foreign in a human terminal")
 	}
 	trusted := state.AcceptanceForeign && trustForeign
 	if trusted && !stdinIsHumanTerminal() {
@@ -428,9 +428,9 @@ func runTaskVerifyAcceptanceAt(root, explicitRef string, trustForeign bool) erro
 		// 在此同样被拒，且不提供就地逃生舱：agent 也能设置的 env/flag 旁路会重新打开本门
 		// 要堵的自我受信洞。可行动路径是换 ConPTY 终端。
 		if os.Getenv(`TERM_PROGRAM`) == `mintty` {
-			return fmt.Errorf("--trust-foreign 须真人在终端运行：Git Bash/mintty 的 stdin 是命名管道（非 char device），无法与 agent 管道区分——请改用 Windows Terminal / PowerShell 等 ConPTY 终端执行本命令")
+			return taskpipeline.BlockedErrorf("--trust-foreign 须真人在终端运行：Git Bash/mintty 的 stdin 是命名管道（非 char device），无法与 agent 管道区分——请改用 Windows Terminal / PowerShell 等 ConPTY 终端执行本命令")
 		}
-		return fmt.Errorf("--trust-foreign 是人工审阅决策：须由真人在终端中运行（当前 stdin 非终端——agent/管道环境不得自我受信外来命令）")
+		return taskpipeline.BlockedErrorf("--trust-foreign 是人工审阅决策：须由真人在终端中运行（当前 stdin 非终端——agent/管道环境不得自我受信外来命令）")
 	}
 	// 注意：外来标记改为实跑之后、随下方结果合并一并清除——先清后跑会让跑到一半崩溃的下次
 	// 尝试在无受信的情况下执行已去标记的外来命令；改为 fail-closed（崩溃后标记仍在，重跑

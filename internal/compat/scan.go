@@ -26,9 +26,12 @@ import (
 //     拒绝）。与 GateBlocked 成对记录用的 `Level: checklog.LevelBlocked`
 //     复合字面量字段不算——那只是同一处阻断的审计行，不重复计数。
 //
-// 注释、函数定义、LevelBlocked 的其它用法（DeriveLevel 的返回值等）不算。
-// 解析失败的源文件按容错边界跳过（与目录读失败同款）。边界：返回 Passed: false
-// 结果或其它普通 error 的阻断不在这三类写法里，hook 脚本里的阻断也不可见。
+// 注释、函数定义、LevelBlocked 的其它用法（DeriveLevel 的返回值、局部变量等）不算；
+// 调用按包限定（taskpipeline.GateBlocked / taskpipeline.BlockedErrorf）或包内裸调用
+// 识别，赋值要求左侧是条目的 Level 字段、右侧是 checklog.LevelBlocked。
+// 源文件解析失败会返回 error（fail-visible：否则它的阻断位点会从快照里消失而无信号）。
+// 边界：返回 Passed: false 结果或其它普通 error 的阻断不在这三类写法里，
+// hook 脚本里的阻断也不可见。
 func scanBlockings(root string) ([]BlockingSite, error) {
 	var out []BlockingSite
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
@@ -41,19 +44,19 @@ func scanBlockings(root string) ([]BlockingSite, error) {
 		fset := token.NewFileSet()
 		file, perr := parser.ParseFile(fset, path, nil, 0)
 		if perr != nil {
-			return nil // 解析失败跳过（容错边界）
+			// fail-visible：语法错误的文件若静默跳过，它的阻断位点会从快照里消失而无信号。
+			return fmt.Errorf("解析 %s 失败（blockings 面无法计数）: %w", filepath.ToSlash(path), perr)
 		}
 		count := 0
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.CallExpr:
-				switch calleeName(x.Fun) {
-				case "GateBlocked", "BlockedErrorf":
+				if isBlockingCall(x.Fun) {
 					count++
 				}
 			case *ast.AssignStmt:
-				for _, r := range x.Rhs {
-					if sel, ok := r.(*ast.SelectorExpr); ok && sel.Sel.Name == "LevelBlocked" {
+				for i, r := range x.Rhs {
+					if isChecklogLevelBlocked(r) && i < len(x.Lhs) && lhsEndsWithLevel(x.Lhs[i]) {
 						count++
 					}
 				}
@@ -76,15 +79,38 @@ func scanBlockings(root string) ([]BlockingSite, error) {
 	return out, nil
 }
 
-// calleeName 返回调用表达式的被调名（标识符或选择器的末段）；其它形态返回空串。
-func calleeName(expr ast.Expr) string {
-	switch f := expr.(type) {
+// isBlockingCall 报告被调表达式是否是阻断构造的调用：包内裸调用 GateBlocked /
+// BlockedErrorf，或 taskpipeline.GateBlocked / taskpipeline.BlockedErrorf。
+func isBlockingCall(fun ast.Expr) bool {
+	switch f := fun.(type) {
 	case *ast.Ident:
-		return f.Name
+		return f.Name == "GateBlocked" || f.Name == "BlockedErrorf"
 	case *ast.SelectorExpr:
-		return f.Sel.Name
+		id, ok := f.X.(*ast.Ident)
+		return ok && id.Name == "taskpipeline" && (f.Sel.Name == "GateBlocked" || f.Sel.Name == "BlockedErrorf")
 	}
-	return ""
+	return false
+}
+
+// isChecklogLevelBlocked 报告表达式是否是 checklog.LevelBlocked。
+func isChecklogLevelBlocked(e ast.Expr) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "LevelBlocked" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == "checklog"
+}
+
+// lhsEndsWithLevel 报告赋值左侧是否指向条目的 Level 字段（e.Level 或裸 Level）。
+func lhsEndsWithLevel(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name == "Level"
+	case *ast.SelectorExpr:
+		return x.Sel.Name == "Level"
+	}
+	return false
 }
 
 // schema 种子接缝（函数变量——cli 侧注入真实现，防 compat import
