@@ -104,6 +104,7 @@ func TestCheckAcceptanceRegistered_EscapeAudited(t *testing.T) {
 // 逃生记录的 reason/owner 必须如实区分「任务级 override」与「环境变量」：
 // 两者都放行，但事后要能分得出是哪条路径生效。
 func TestAcceptanceEscapeMetaDistinguishesEnvFromOverride(t *testing.T) {
+	t.Setenv("FORGE_ACCEPTANCE_GATE", "")
 	// 任务级 override：reason=per-task override，owner=任务 ref。
 	dir := t.TempDir()
 	state := &TaskState{TaskRef: "esc-override"}
@@ -157,6 +158,30 @@ func TestAcceptanceEscapeMetaDistinguishesEnvFromOverride(t *testing.T) {
 	if got := envRow.Meta["escape.owner"]; got != "env" {
 		t.Errorf("env 的 owner=%q，想要 env", got)
 	}
+
+	// override 与环境变量同时存在：per-task override 优先（与 escapeDisabled 同优先级）。
+	dir3 := t.TempDir()
+	bothState := &TaskState{TaskRef: "esc-both"}
+	bothState.Overrides.AcceptanceGate = "disable"
+	if ok, reasons := CheckAcceptanceRegistered(dir3, bothState); !ok {
+		t.Fatalf("override+env 应放行, reasons: %v", reasons)
+	}
+	bothEntries, err := checklog.LoadForTask(dir3, bothState.TaskRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range bothEntries {
+		if bothEntries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&bothEntries[i]) == "acceptance-gate" {
+			if got := checklog.EscapeReasonOf(&bothEntries[i]); got != checklog.EscapeReasonOverride {
+				t.Errorf("override 与 env 同时存在时 reason=%q，想要 %q", got, checklog.EscapeReasonOverride)
+			}
+			if got := bothEntries[i].Meta["escape.owner"]; got != bothState.TaskRef {
+				t.Errorf("override 与 env 同时存在时 owner=%q，想要 %q", got, bothState.TaskRef)
+			}
+			return
+		}
+	}
+	t.Fatal("override+env 逃生应写 acceptance-gate 记录")
 }
 
 // TestCheckAcceptanceFresh_EscapeMetaEnv：验收新鲜度门禁的 env 逃生同样如实记 env/env。

@@ -152,6 +152,7 @@ func checkWorkActivity(root string, gateID string, state *TaskState) error {
 	} else if state.TaskRef != "" && getDisableWorkActivity(state) {
 		// A4：work-activity gate 经 FORGE_WORK_ACTIVITY=disable 绕过。
 		// 落审计——逃生舱为测试/escape 而设，但使用必须可见。
+		reason, owner := workActivityOrigin(state)
 		recordAudit(root, &checklog.Entry{
 			Check:   checklog.CheckEscapeHatch,
 			Passed:  true,
@@ -159,7 +160,7 @@ func checkWorkActivity(root string, gateID string, state *TaskState) error {
 			Level:   checklog.LevelWarn,
 			TaskRef: state.TaskRef,
 			Detail:  "escape-hatch: work-activity gate bypassed (per-task override or FORGE_WORK_ACTIVITY=disable)",
-			Meta:    map[string]string{"escape.gate": "work-activity", "escape.reason": checklog.EscapeReasonOverride, "escape.owner": state.TaskRef},
+			Meta:    map[string]string{"escape.gate": "work-activity", "escape.reason": reason, "escape.owner": owner},
 		})
 	}
 	return nil

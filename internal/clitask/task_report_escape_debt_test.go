@@ -152,8 +152,8 @@ func TestReportEscapeDebt_Exempt(t *testing.T) {
 // 现行写入方的门禁名收集起来逐个对账：新增一个写入方而忘了登记说明，这条测试就红；
 // 说明表里留下已经没有写入方的键，也红（门禁删除后应移到 retiredEscapeDebtText）。
 //
-// 扫不到的一种：forge task wild 的申报记录把门禁名写在旧键 "gate" 下，而且不挂任务——
-// 它不会进任何任务的交付单，这里不处理。
+// forge task wild 的申报记录已用 escape.gate 标准键（不挂任务，只进 checklog 全局流），
+// 因此同样被本守卫纳入对账，登记在 escapeNoDebt 里。
 func TestEscapeDebtCoversEveryWriter(t *testing.T) {
 	written := currentEscapeGateWriters(t)
 	if len(written) == 0 {
