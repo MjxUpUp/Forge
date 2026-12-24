@@ -73,10 +73,10 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 			if s.AllowGreen {
 				continue
 			}
-			return fmt.Errorf("先失败证明缺失：%q 在开工时就已经通过（exit 0）——它证明不了新行为先失败过。换一条针对新行为的判据，或下一次用 --allow-green 显式留痕", run)
+			return taskpipeline.BlockedErrorf("先失败证明缺失：%q 在开工时就已经通过（exit 0）——它证明不了新行为先失败过。换一条针对新行为的判据，或下一次用 --allow-green 显式留痕", run)
 		}
 		if strings.TrimSpace(r.Head) != strings.TrimSpace(s.HeadCommit) {
-			return fmt.Errorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
+			return taskpipeline.BlockedErrorf("先失败证明未绑定开工时刻：红快照 head=%s，任务开工 head=%s——红快照必须由 task start 当场拍下（事后 checkout 回基线补拍的记录不算）", shortSHA(r.Head), shortSHA(s.HeadCommit))
 		}
 		if why := taskpipeline.RedNeverReachedReason(r); why != "" {
 			// 「是否被豁免」由 taskpipeline.IsExcusedRedAttempt 判定，事实清单和交付单用的是
@@ -86,18 +86,18 @@ func checkRedFirst(root string, s *tasktypes.TaskState) error {
 			// 审计记录由 CheckRedFirst 在调用这里之前写，这里不写：门禁会反复运行，不能
 			// 每次都留记录。
 			if !taskpipeline.IsExcusedRedAttempt(s.Overrides, r) {
-				return fmt.Errorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
+				return taskpipeline.BlockedErrorf("先失败证明无效：%q 开工时失败了，但没有跑到测试——%s。%s", run, why, redRecordRecovery)
 			}
 			excused = true
 		}
 		if older, err := commitsOlderThan(root, s.HeadCommit, s.StartedAt); err == nil && older != "" {
-			return fmt.Errorf("先失败证明可疑：%s 的提交早于任务开工时间（红快照是事后补拍的）——请在开工前登记红判据，或对回归修复用 --allow-green", older)
+			return taskpipeline.BlockedErrorf("先失败证明可疑：%s 的提交早于任务开工时间（红快照是事后补拍的）——请在开工前登记红判据，或对回归修复用 --allow-green", older)
 		}
 		if r.Head != "" && head != "" && !isGitAncestor(root, r.Head, head) {
-			return fmt.Errorf("先失败证明缺失：%q 的红记录来自 %s，它不在当前分支历史里——红证据必须来自本任务开工时的同一历史", run, shortSHA(r.Head))
+			return taskpipeline.BlockedErrorf("先失败证明缺失：%q 的红记录来自 %s，它不在当前分支历史里——红证据必须来自本任务开工时的同一历史", run, shortSHA(r.Head))
 		}
 		if !excused && !hasPassingGreen(s, run) {
-			return fmt.Errorf("先失败证明未闭合：%q 开工时确实失败过，但同一 run 的绿判据现在没有通过记录（go test 判据会按 -v 归一化后比较）。确认红判据与绿判据是同一条命令，且绿判据已在 verify-acceptance 里通过", run)
+			return taskpipeline.BlockedErrorf("先失败证明未闭合：%q 开工时确实失败过，但同一 run 的绿判据现在没有通过记录（go test 判据会按 -v 归一化后比较）。确认红判据与绿判据是同一条命令，且绿判据已在 verify-acceptance 里通过", run)
 		}
 	}
 	return nil
@@ -194,7 +194,7 @@ func requireCriteriaForChange(changeID string, criteria []tasktypes.AcceptanceCr
 		s.AllowEmptyCriteria = true
 		return nil
 	}
-	return fmt.Errorf("task start 拒绝：带 --change 启动的任务必须至少登记一条验收判据（`--accept \"run :: expected\"`）——判据要写在实现之前，否则「先有判据」无法证明。确实没有可执行判据时用 --allow-empty-criteria 显式留痕")
+	return taskpipeline.BlockedErrorf("task start 拒绝：带 --change 启动的任务必须至少登记一条验收判据（`--accept \"run :: expected\"`）——判据要写在实现之前，否则「先有判据」无法证明。确实没有可执行判据时用 --allow-empty-criteria 显式留痕")
 }
 
 // commitsOlderThan 返回 startHead..HEAD 里 committer 时间早于 startedAt 的提交

@@ -5,22 +5,30 @@ package compat
 // toolusage 的依赖环。
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
 
-// blockingRe 匹配 Go 源里的阻断位点调用（GateBlocked( / LevelBlocked 显式使用；
-// LevelFail 不算——advisory 体系里的 fail 不一定是门禁阻断）。
-var blockingRe = regexp.MustCompile(`GateBlocked\(|checklog\.LevelBlocked`)
-
 // scanBlockings 扫 internal/ 下 Go 源（非测试）的阻断位点，返回 file→count
-// 排序列表。确定性：目录遍历排序 + 行序。
+// 排序列表。确定性：目录遍历排序 + AST 遍历序。
+//
+// 只认真正的阻断构造（AST，不是按行正则）：
+//   - 调用 GateBlocked(...) 或 BlockedErrorf(...)——后者是 CLI 层直接返回
+//     error 的阻断统一入口（task complete / 先失败证明检查 / task start 拒绝）；
+//   - 把 checklog.LevelBlocked 赋给已有条目 Level 的拒绝分支（如 bundle 导入
+//     拒绝）。与 GateBlocked 成对记录用的 `Level: checklog.LevelBlocked`
+//     复合字面量字段不算——那只是同一处阻断的审计行，不重复计数。
+//
+// 注释、函数定义、LevelBlocked 的其它用法（DeriveLevel 的返回值等）不算。
+// 解析失败的源文件按容错边界跳过（与目录读失败同款）。边界：返回 Passed: false
+// 结果或其它普通 error 的阻断不在这三类写法里，hook 脚本里的阻断也不可见。
 func scanBlockings(root string) ([]BlockingSite, error) {
 	var out []BlockingSite
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
@@ -30,18 +38,28 @@ func scanBlockings(root string) ([]BlockingSite, error) {
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return nil
+		fset := token.NewFileSet()
+		file, perr := parser.ParseFile(fset, path, nil, 0)
+		if perr != nil {
+			return nil // 解析失败跳过（容错边界）
 		}
-		defer f.Close()
 		count := 0
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			if blockingRe.MatchString(sc.Text()) {
-				count++
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.CallExpr:
+				switch calleeName(x.Fun) {
+				case "GateBlocked", "BlockedErrorf":
+					count++
+				}
+			case *ast.AssignStmt:
+				for _, r := range x.Rhs {
+					if sel, ok := r.(*ast.SelectorExpr); ok && sel.Sel.Name == "LevelBlocked" {
+						count++
+					}
+				}
 			}
-		}
+			return true
+		})
 		if count > 0 {
 			rel, rerr := filepath.Rel(root, path)
 			if rerr != nil {
@@ -56,6 +74,17 @@ func scanBlockings(root string) ([]BlockingSite, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
 	return out, nil
+}
+
+// calleeName 返回调用表达式的被调名（标识符或选择器的末段）；其它形态返回空串。
+func calleeName(expr ast.Expr) string {
+	switch f := expr.(type) {
+	case *ast.Ident:
+		return f.Name
+	case *ast.SelectorExpr:
+		return f.Sel.Name
+	}
+	return ""
 }
 
 // schema 种子接缝（函数变量——cli 侧注入真实现，防 compat import

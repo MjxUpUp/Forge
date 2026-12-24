@@ -13,8 +13,10 @@
 //  3. escapes    — FORGE_* 逃生舱 env 清单（边界：默认值变化不可见）
 //  4. payload    — skills 两棵树的 name→sha256（边界：references 内容不在面内）
 //  5. schemas    — 序列化结构的键集合（边界：字段类型变化在键不变时不可见）
-//  6. blockings  — internal/ 源码中 GateBlocked(/LevelBlocked 位点计数（边界：
-//     hook 脚本内的阻断不可见——bash 字符串不在 Go 源扫描面）
+//  6. blockings  — internal/ 源码中真正的阻断构造计数（AST：GateBlocked( /
+//     BlockedErrorf( 调用与给条目 Level 赋 LevelBlocked 的拒绝分支；注释/函数
+//     定义/与 GateBlocked 成对的 Level: 字段不算。边界：返回 Passed: false
+//     结果或普通 error 的阻断不可见，hook 脚本内的阻断不可见）
 //  7. bridges    — 外部桥契约（plugins/*/contract.json 的事件映射 + fail-open
 //     承诺；边界：桥的 JS 行为实现与契约的符合性由插件侧 wiring 测试钉住，
 //     本面只执法契约文件的自身变更——见 compat-bridge-face.md）
