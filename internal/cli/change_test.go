@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MjxUpUp/Forge/internal/change"
 )
@@ -317,24 +319,29 @@ func TestChangeCheck_StagedCatchesCodeOnlyAndTouchedChange(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "src", "main.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	seedFailedEvidence(t, root, "demo")
 	gitRun(t, root, "add", "src/main.go")
 	stdout, _, err := captureOutput(t, func() error {
 		return runChangeCheck(changeCheckCmd, nil)
 	})
 	if !errors.Is(err, errHardExit) {
-		t.Fatalf("只暂存代码时也必须检查全部 change（未封印的 demo 应拦下），got %v", err)
+		t.Fatalf("只暂存代码时也必须检查全部 change（验证失败的 demo 应拦下），got %v", err)
 	}
 	if !strings.Contains(stdout, "改为检查全部 change") {
 		t.Errorf("退化检查应说明原因：\n%s", stdout)
 	}
 
-	// 碰了 demo 自己的产物：只查它，未封印同样拦下。
+	// 碰了 demo 自己的产物：先撤掉代码改动，让暂存区只剩 demo，验证失败同样拦下。
+	gitRun(t, root, "rm", "--cached", "--quiet", "src/main.go")
 	gitRun(t, root, "add", "spec/changes/demo/change.md")
-	_, _, err = captureOutput(t, func() error {
+	stdout, _, err = captureOutput(t, func() error {
 		return runChangeCheck(changeCheckCmd, nil)
 	})
 	if !errors.Is(err, errHardExit) {
-		t.Fatalf("--staged 碰到未封印 change 应拦下，got %v", err)
+		t.Fatalf("--staged 碰到验证失败的 change 应拦下，got %v", err)
+	}
+	if strings.Contains(stdout, "改为检查全部 change") {
+		t.Errorf("暂存区只剩 demo 的产物时不该退化为全量检查：\n%s", stdout)
 	}
 }
 
@@ -418,6 +425,7 @@ func TestChangeCheck_StagedNonGitFallsBackWithNote(t *testing.T) {
 	if _, err := change.New(root, "demo", "示例"); err != nil {
 		t.Fatal(err)
 	}
+	seedFailedEvidence(t, root, "demo")
 	t.Chdir(root)
 	if err := changeCheckCmd.Flags().Set("staged", "true"); err != nil {
 		t.Fatal(err)
@@ -432,7 +440,7 @@ func TestChangeCheck_StagedNonGitFallsBackWithNote(t *testing.T) {
 		return runChangeCheck(changeCheckCmd, nil)
 	})
 	if !errors.Is(err, errHardExit) {
-		t.Fatalf("非 git 也要检查全部 change，未封印的 demo 应拦下，got %v", err)
+		t.Fatalf("非 git 也要检查全部 change，验证失败的 demo 应拦下，got %v", err)
 	}
 	// 退化是 note，不是 skipped：skipped 只表示"什么都没查"，两者不该同时有。
 	var payload struct {
@@ -757,5 +765,159 @@ func TestChangeNewFast_WithHumanApproval(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Errorf("approved fast change 缺 %s: %v", name, err)
 		}
+	}
+}
+
+// pre-commit 是「提交」的门，不是「合并」的门。一个 change 从建立到有封印证据，中间必然
+// 要经过若干次提交：先提交产物才能开工（task start --branch 需要干净的工作树），开发过程中
+// 还会提交。所以 --staged 不能要求「必须已有封印证据」——那样启用钩子后，照 forge 自己的
+// 流程走就一定提交不了。合并前的完整把关由 CI 那一侧负责（不带 --staged 的 change check）。
+//
+// TestChangeCheck_StagedAllowsUnsealedChange 是这个任务的先失败判据，刻意不拆子用例：
+// 登记的判据靠输出里的「--- PASS: <本函数名> (」判定。
+func TestChangeCheck_StagedAllowsUnsealedChange(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git 不可用")
+	}
+	root := contractRepo(t)
+	if _, err := change.New(root, "demo", "示例"); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "init", "-q")
+	gitRun(t, root, "config", "user.email", "t@t.t")
+	gitRun(t, root, "config", "user.name", "t")
+	t.Chdir(root)
+	if err := changeCheckCmd.Flags().Set("staged", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = changeCheckCmd.Flags().Set("staged", "false") }()
+
+	// 一个刚建立、从未跑过 verify 的 change，它的产物被暂存——这是流程里最普通的一步提交。
+	gitRun(t, root, "add", "spec/changes/demo")
+	stdout, _, err := captureOutput(t, func() error {
+		return runChangeCheck(changeCheckCmd, nil)
+	})
+	if err != nil {
+		t.Fatalf("从未封印的 change 不该在提交时被拦下（它要等开发完成、跑过 verify 才会有证据），got %v\n%s", err, stdout)
+	}
+
+	// CI 那一侧不变：不带 --staged 时，「没有封印的证据」仍然拦下合并。
+	if err := changeCheckCmd.Flags().Set("staged", "false"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = captureOutput(t, func() error {
+		return runChangeCheck(changeCheckCmd, nil)
+	})
+	if !errors.Is(err, errHardExit) {
+		t.Fatalf("不带 --staged 时（CI 用）未封印的 change 仍应拦下，got %v", err)
+	}
+}
+
+// seedFailedEvidence 给 change 写一份「最新一次验证失败」的证据。提交时的检查
+// （--staged）只拦这种状态和「证据已失效」，不拦「从未封印」。
+func seedFailedEvidence(t *testing.T, root, id string) {
+	t.Helper()
+	ev := filepath.Join(root, "spec", "changes", id, "evidence", "20260101T000000Z")
+	if err := os.MkdirAll(ev, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"change":"` + id + `","sealed":false,"checks":[{"index":1,"command":"go test ./...","exit":1}]}`
+	if err := os.WriteFile(filepath.Join(ev, "summary.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 提交时的检查不拦「从未封印」，但另两种状态仍然要拦——它们说明改动本身有问题：
+// 最新一次验证失败；证据在封印之后失效（判据或依赖的代码变过）。
+func TestChangeCheck_StagedStillBlocksFailedEvidence(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git 不可用")
+	}
+	root := contractRepo(t)
+	if _, err := change.New(root, "demo", "示例"); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "init", "-q")
+	gitRun(t, root, "config", "user.email", "t@t.t")
+	gitRun(t, root, "config", "user.name", "t")
+	t.Chdir(root)
+	if err := changeCheckCmd.Flags().Set("staged", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = changeCheckCmd.Flags().Set("staged", "false") }()
+
+	seedFailedEvidence(t, root, "demo")
+	gitRun(t, root, "add", "spec/changes/demo")
+	stdout, _, err := captureOutput(t, func() error {
+		return runChangeCheck(changeCheckCmd, nil)
+	})
+	if !errors.Is(err, errHardExit) {
+		t.Fatalf("提交时应拦下最新一次验证失败的 change，got %v\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "最新一次 verify 没通过") {
+		t.Errorf("拒绝理由应说明是最新一次验证没通过：\n%s", stdout)
+	}
+}
+
+// fillChangeDocs 把 change 的三份产物写成填完的状态（没有模板骨架标记），
+// 让 change.Verify 真正跑起来并封印。
+func fillChangeDocs(t *testing.T, root, id, acceptance string) {
+	t.Helper()
+	dir := filepath.Join(root, "spec", "changes", id)
+	files := map[string]string{
+		"goal.md":       "# 目标\n\n## Objective\n\n示例。\n\n## Out of Scope\n\n无。\n\n## Check\n\n- 判据通过。\n",
+		"change.md":     "# 改动\n\n- 示例。\n",
+		"acceptance.md": "# 验收判据\n\n## 可执行判据\n\n```bash\n" + acceptance + "\n```\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// verify 要求 clarify.md（人确认过边界）作为硬前置。
+	clarify := change.RenderClarify(id, "边界：只改本 change 涉及的文件。", "", time.Now())
+	if err := os.WriteFile(filepath.Join(dir, "clarify.md"), []byte(clarify), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 证据在封印之后失效（判据或依赖的代码变过）：提交时也要拦下。放行等于把
+// 一个注定在合并前检查变红的快照送进历史。
+func TestChangeCheck_StagedStillBlocksStaleEvidence(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git 不可用")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash 不可用")
+	}
+	root := contractRepo(t)
+	if _, err := change.New(root, "demo", "示例"); err != nil {
+		t.Fatal(err)
+	}
+	fillChangeDocs(t, root, "demo", "test -d spec")
+	if _, err := change.Verify(context.Background(), root, "demo", change.VerifyOptions{Timeout: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	// 封印之后改判据 → 证据失效。
+	fillChangeDocs(t, root, "demo", "test -d spec && echo changed")
+
+	gitRun(t, root, "init", "-q")
+	gitRun(t, root, "config", "user.email", "t@t.t")
+	gitRun(t, root, "config", "user.name", "t")
+	gitRun(t, root, "add", "spec/changes/demo")
+	t.Chdir(root)
+	if err := changeCheckCmd.Flags().Set("staged", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = changeCheckCmd.Flags().Set("staged", "false") }()
+
+	stdout, _, err := captureOutput(t, func() error {
+		return runChangeCheck(changeCheckCmd, nil)
+	})
+	if !errors.Is(err, errHardExit) {
+		t.Fatalf("提交时应拦下证据已失效的 change，got %v\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "证据已失效") {
+		t.Errorf("拒绝理由应说明是证据失效：\n%s", stdout)
 	}
 }

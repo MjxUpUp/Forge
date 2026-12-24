@@ -1,5 +1,7 @@
 #!/bin/sh
-# forge 的证据闸门：暂存区碰到的 change 必须已封印（forge change check --staged）。
+# forge 的证据闸门：暂存区碰到的 change 若最新一次验证失败或证据已失效，提交被拦
+# （forge change check --staged）。「从未封印」是流程里的中间态，提交时不拦——
+# 合并前的完整判据（未封印也拦）由 CI 的 forge change check 把关。
 #
 # 放行的三种情况都是有意的——协议不依赖插件，也不该因为环境缺件就把人挡在提交外：
 #   1. 没装 forge；

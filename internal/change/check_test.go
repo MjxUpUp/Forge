@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// CheckProblems 是 CI 与 pre-commit 共用的判据：每个未归档 change 都得有一份
-// 与当前代码和判据一致的封印证据。这几个用例钉住三件事——封印的放行、三种
-// 不合格各有理由、--staged 只查碰到的那些。
+// CheckProblems 是合并前（CI）的判据：每个未归档 change 都得有一份与当前代码
+// 和判据一致的封印证据；CheckProblemsAt 另带提交时（pre-commit）的收窄判据。
+// 这几个用例钉住——封印的放行、三种不合格各有理由、只查碰到的那些，以及
+// 两道检查时机（AtCommit / AtMerge）的差别。
 
 func TestCheckProblems_SealedPasses(t *testing.T) {
 	requireBash(t)
@@ -204,5 +205,49 @@ func TestCheckProblems_PassedChecksMissingHashIsNotAFailure(t *testing.T) {
 	}
 	if !strings.Contains(problems[0].Reason, "没有封印的证据") {
 		t.Fatalf("应报「没有封印的证据」，实际 %q", problems[0].Reason)
+	}
+}
+
+// CheckProblemsAt 的两道门：提交时（AtCommit）不拦「从未封印」，但最新一次
+// 验证失败和证据在封印之后失效仍然要拦；合并前（AtMerge）对同一份状态仍按
+// 完整判据拦下「从未封印」。
+func TestCheckProblemsAt_CommitAllowsUnsealedBlocksFailedAndStale(t *testing.T) {
+	requireBash(t)
+	root, dir := repoWithChange(t, "demo")
+	writeAcceptance(t, dir, "test -d spec")
+
+	// 从未封印：提交时不拦，合并前照拦。
+	if problems, _, err := CheckProblemsAt(root, nil, AtCommit); err != nil || len(problems) != 0 {
+		t.Fatalf("提交时不该拦从未封印的 change：problems=%+v err=%v", problems, err)
+	}
+	if problems, _, err := CheckProblems(root, nil); err != nil || len(problems) != 1 ||
+		!strings.Contains(problems[0].Reason, "没有封印的证据") {
+		t.Fatalf("合并前应拦未封印的 change：problems=%+v err=%v", problems, err)
+	}
+
+	// 封印后改判据 → 证据失效：提交时也要拦。
+	if _, err := Verify(context.Background(), root, "demo", VerifyOptions{Timeout: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	writeAcceptance(t, dir, "test -d spec && echo changed")
+	problems, _, err := CheckProblemsAt(root, nil, AtCommit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "失效") {
+		t.Fatalf("提交时应拦证据已失效的 change，实际 %+v", problems)
+	}
+
+	// 最新一次验证失败：提交时也要拦，且失败优先于其他理由。
+	writeAcceptance(t, dir, "false")
+	if _, err := Verify(context.Background(), root, "demo", VerifyOptions{Timeout: 30 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	problems, _, err = CheckProblemsAt(root, nil, AtCommit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "没通过") {
+		t.Fatalf("提交时应拦最新一次验证失败的 change，实际 %+v", problems)
 	}
 }

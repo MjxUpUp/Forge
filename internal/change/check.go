@@ -7,21 +7,40 @@ import (
 	"strings"
 )
 
-// CheckProblem 是一个"证据不成立"的 change：CI 与 pre-commit 据此拦住合并。
+// CheckProblem 是一个"证据不成立"的 change：合并前（CI）与提交时（pre-commit）
+// 据此拦下，两道门各自的判据见 CheckPoint。
 //
-// 判据只有一条：这个 change 目录里有待交付的东西，就必须有一份与当前代码和
-// 判据一致的封印证据。不成立时给出人能直接照着做的理由——不是"检查失败"。
+// 合并前的判据只有一条：这个 change 目录里有待交付的东西，就必须有一份与当前
+// 代码和判据一致的封印证据；提交时只拦验证失败与证据失效，不拦「从未封印」。
+// 不成立时给出人能直接照着做的理由——不是"检查失败"。
 type CheckProblem struct {
 	ID     string `json:"id"`
 	Reason string `json:"reason"`
 }
 
-// CheckProblems 检查未归档 change 的证据是否成立。
+// CheckProblems 检查未归档 change 的证据是否成立（合并前的判据，CI 用）。
 //
-// onlyTouched 为 nil 时检查全部未归档 change（CI 用）；非 nil 时只检查这些 id
-// （pre-commit 只关心暂存区碰到的 change）。返回值 checked 是实际检查过的 id，
-// 供调用方区分"都合格"与"没有可检查的东西"。
+// onlyTouched 为 nil 时检查全部未归档 change；非 nil 时只检查这些 id。返回值 checked
+// 是实际检查过的 id，供调用方区分"都合格"与"没有可检查的东西"。
 func CheckProblems(root string, onlyTouched []string) (problems []CheckProblem, checked []string, err error) {
+	return CheckProblemsAt(root, onlyTouched, AtMerge)
+}
+
+// CheckPoint 区分两道门：提交时（pre-commit）与合并前（CI）。
+type CheckPoint int
+
+const (
+	// AtMerge：合并前的完整判据——每个 change 都必须有一份与当前代码和判据一致的封印证据。
+	AtMerge CheckPoint = iota
+	// AtCommit：提交时的判据。一个 change 从建立到有封印证据，中间必然要经过若干次提交
+	// （先提交产物才能开工，开发过程中还会提交），所以这里不要求「必须已有证据」；
+	// 只拦两种说明改动本身有问题的情况——最新一次验证失败、证据在封印之后失效。
+	AtCommit
+)
+
+// CheckProblemsAt 是 CheckProblems 带检查时机的版本。pre-commit 应当用 AtCommit：
+// 用 AtMerge 的话，照 forge 自己的流程走就一定提交不了。
+func CheckProblemsAt(root string, onlyTouched []string, at CheckPoint) (problems []CheckProblem, checked []string, err error) {
 	items, err := List(root)
 	if err != nil {
 		return nil, nil, err
@@ -38,7 +57,12 @@ func CheckProblems(root string, onlyTouched []string) (problems []CheckProblem, 
 			continue
 		}
 		checked = append(checked, c.ID)
-		if reason := problemReason(root, c); reason != "" {
+		reason := problemReason(root, c)
+		if at == AtCommit && !c.Failed && !c.Stale {
+			// 提交时不拦「从未封印」：那是流程里最常见的中间态。
+			reason = ""
+		}
+		if reason != "" {
 			problems = append(problems, CheckProblem{ID: c.ID, Reason: reason})
 		}
 	}
