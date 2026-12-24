@@ -46,6 +46,7 @@ func TestRunAcceptancePreflight_ExpectedIsChecked(t *testing.T) {
 // 超过 15 秒预跑上限）。临时 module 离线可跑，判定才落在「识别空跑」这一支。
 func TestRunAcceptancePreflight_SelectorMatchingNothingIsNotPass(t *testing.T) {
 	isolateGoModuleCache(t)
+	relaxPreflightTimeout(t)
 	pre := RunAcceptancePreflight(emptyRunFixture(t), []tasktypes.AcceptanceCriterion{
 		{Run: "go test -v -count=1 . -run TestZZDoesNotExistAnywhere"},
 	})
@@ -67,6 +68,19 @@ func isolateGoModuleCache(t *testing.T) {
 	t.Setenv("GOSUMDB", "off")
 	// 本地工作树可能有 vendor/（CI 没有）：强制 module 模式才能复现冷缓存。
 	t.Setenv("GOFLAGS", "-mod=mod")
+	// 离线契约：工具链不匹配时也不要尝试联网下载。
+	t.Setenv("GOTOOLCHAIN", "local")
+}
+
+// relaxPreflightTimeout 放宽预跑上限：用例要证明的是「真实 go test 空跑会被识别」，
+// 而不是 15 秒上限本身。CI 上 TestMain 重定向 HOME 会让子进程 GOCACHE 变冷，
+// 重新编译标准库在低核 runner 上可能耗去数秒，收紧超时会把环境慢误报成用例失败。
+// 全包测试串行（无 t.Parallel），临时改包级变量后由 t.Cleanup 还原。
+func relaxPreflightTimeout(t *testing.T) {
+	t.Helper()
+	old := preflightTimeout
+	preflightTimeout = 2 * time.Minute
+	t.Cleanup(func() { preflightTimeout = old })
 }
 
 // emptyRunFixture 建一个只依赖标准库的临时 module：里面有一个真实测试，但 -run
@@ -106,6 +120,7 @@ func TestRunAcceptancePreflight_NotFinishedHasItsOwnReason(t *testing.T) {
 // 确实走进那一支。
 func TestRunAcceptancePreflight_EmptyRunOutranksMissingExpected(t *testing.T) {
 	isolateGoModuleCache(t)
+	relaxPreflightTimeout(t)
 	pre := RunAcceptancePreflight(emptyRunFixture(t), []tasktypes.AcceptanceCriterion{
 		{Run: "go test -v -count=1 . -run TestZZDoesNotExistAnywhere", Expected: "--- PASS: TestZZDoesNotExistAnywhere ("},
 	})
