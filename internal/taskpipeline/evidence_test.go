@@ -29,7 +29,17 @@ func TestBuildTaskEvidence(t *testing.T) {
 			{Severity: "P2", Content: "fixed", Status: "fixed"},
 		},
 	}
-	ev := BuildTaskEvidence(".", state)
+	// 逃生次数统一为「实际触发过的逃生记录条数」：两条记录就是 2 次，
+	// 状态里设置了开关（AcceptanceGate / AllowGreen）不额外计数。
+	root := t.TempDir()
+	for _, gate := range []string{"acceptance-gate", EscapeGateRedFirst} {
+		row := checklog.EscapeHatchEntry(gate, checklog.EscapeReasonOverride, state.TaskRef, "escape-hatch: test")
+		row.TaskRef = state.TaskRef
+		if err := checklog.Record(root, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ev := BuildTaskEvidence(root, state)
 	if ev.Criteria != 3 || ev.CriteriaPassed != 2 {
 		t.Fatalf("criteria: %+v", ev)
 	}
@@ -39,10 +49,8 @@ func TestBuildTaskEvidence(t *testing.T) {
 	if ev.ReviewRounds != 2 || ev.ReviewScore == nil || *ev.ReviewScore != 88 {
 		t.Fatalf("review: %+v", ev)
 	}
-	// 一个有效的 override（--acceptance-gate）+ allow-green = 2 次逃生。
-	// 这里原先用的是 WorkActivity，那个开关对应的检查已删除，不再算逃生。
 	if ev.Escapes != 2 {
-		t.Fatalf("escapes=%d", ev.Escapes)
+		t.Fatalf("escapes=%d，想要 2（两条逃生记录）", ev.Escapes)
 	}
 	if len(ev.RemainingRisks) != 1 {
 		t.Fatalf("risks=%v", ev.RemainingRisks)
@@ -132,12 +140,17 @@ func TestBuildTaskEvidence_IneffectiveOverridesAreNotEscapes(t *testing.T) {
 	}
 }
 
-// 有效的开关照常计入。--acceptance-gate 是「设置了就算」；--red-first 与 --goal-contract
-// 走的是另一条口径（触发时写逃生记录，由 taskEscapeHatchRecorded 兜住），不在这里断言。
-func TestBuildTaskEvidence_EffectiveOverridesAreEscapes(t *testing.T) {
-	ev := BuildTaskEvidence(".", &TaskState{TaskRef: "feat/effective", Overrides: tasktypes.TaskOverrides{AcceptanceGate: "disable"}})
-	if ev.Escapes != 1 {
-		t.Errorf("--acceptance-gate 应计入 1 次逃生，得到 %d", ev.Escapes)
+// 只在状态里设置了开关、没有真正放行任何门禁（没有逃生记录）：不算逃生。
+// 逃生次数只认「触发了才算」——实际放行时写入的逃生记录条数。
+func TestBuildTaskEvidence_OverrideSetWithoutTriggerIsNotEscape(t *testing.T) {
+	state := &TaskState{
+		TaskRef:            "feat/untriggered",
+		Overrides:          tasktypes.TaskOverrides{AcceptanceGate: "disable"},
+		AllowGreen:         true,
+		AllowEmptyCriteria: true,
+	}
+	if ev := BuildTaskEvidence(t.TempDir(), state); ev.Escapes != 0 {
+		t.Errorf("只设置了开关、没有逃生记录时不应计入逃生次数，得到 %d", ev.Escapes)
 	}
 }
 
@@ -156,6 +169,15 @@ func TestBuildTaskEvidence_RecordedEscapeIsCounted(t *testing.T) {
 	}
 	if ev := BuildTaskEvidence(root, state); ev.Escapes != 1 {
 		t.Errorf("审计记录里有一条逃生记录时应计入 1 次逃生，得到 %d", ev.Escapes)
+	}
+	// 多条记录按条数计（不再「不管几条只加 1」）。
+	row2 := checklog.EscapeHatchEntry(EscapeGateGoalContract, checklog.EscapeReasonOverride, state.TaskRef, "escape-hatch: goal 契约在任务启动后被修改")
+	row2.TaskRef = state.TaskRef
+	if err := checklog.Record(root, row2); err != nil {
+		t.Fatal(err)
+	}
+	if ev := BuildTaskEvidence(root, state); ev.Escapes != 2 {
+		t.Errorf("两条逃生记录应计入 2 次逃生，得到 %d", ev.Escapes)
 	}
 	// 没有记录也没有开关：0 次。
 	if ev := BuildTaskEvidence(root, &TaskState{TaskRef: "feat/nothing"}); ev.Escapes != 0 {
