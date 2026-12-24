@@ -101,6 +101,115 @@ func TestCheckAcceptanceRegistered_EscapeAudited(t *testing.T) {
 	}
 }
 
+// 逃生记录的 reason/owner 必须如实区分「任务级 override」与「环境变量」：
+// 两者都放行，但事后要能分得出是哪条路径生效。
+func TestAcceptanceEscapeMetaDistinguishesEnvFromOverride(t *testing.T) {
+	t.Setenv("FORGE_ACCEPTANCE_GATE", "")
+	// 任务级 override：reason=per-task override，owner=任务 ref。
+	dir := t.TempDir()
+	state := &TaskState{TaskRef: "esc-override"}
+	state.Overrides.AcceptanceGate = "disable"
+	if ok, reasons := CheckAcceptanceRegistered(dir, state); !ok {
+		t.Fatalf("override 应放行, reasons: %v", reasons)
+	}
+	entries, err := checklog.LoadForTask(dir, state.TaskRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row *checklog.Entry
+	for i := range entries {
+		if entries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&entries[i]) == "acceptance-gate" {
+			row = &entries[i]
+		}
+	}
+	if row == nil {
+		t.Fatal("override 逃生应写 acceptance-gate 记录")
+	}
+	if got := checklog.EscapeReasonOf(row); got != checklog.EscapeReasonOverride {
+		t.Errorf("override 的 reason=%q，想要 %q", got, checklog.EscapeReasonOverride)
+	}
+	if got := row.Meta["escape.owner"]; got != state.TaskRef {
+		t.Errorf("override 的 owner=%q，想要任务 ref %q", got, state.TaskRef)
+	}
+
+	// 环境变量形式：reason=env，owner=env（不是任务级豁免）。
+	dir2 := t.TempDir()
+	t.Setenv("FORGE_ACCEPTANCE_GATE", "disable")
+	envState := &TaskState{TaskRef: "esc-env"}
+	if ok, reasons := CheckAcceptanceRegistered(dir2, envState); !ok {
+		t.Fatalf("env 逃生应放行, reasons: %v", reasons)
+	}
+	envEntries, err := checklog.LoadForTask(dir2, envState.TaskRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envRow *checklog.Entry
+	for i := range envEntries {
+		if envEntries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&envEntries[i]) == "acceptance-gate" {
+			envRow = &envEntries[i]
+		}
+	}
+	if envRow == nil {
+		t.Fatal("env 逃生应写 acceptance-gate 记录")
+	}
+	if got := checklog.EscapeReasonOf(envRow); got != checklog.EscapeReasonEnv {
+		t.Errorf("env 的 reason=%q，想要 %q", got, checklog.EscapeReasonEnv)
+	}
+	if got := envRow.Meta["escape.owner"]; got != "env" {
+		t.Errorf("env 的 owner=%q，想要 env", got)
+	}
+
+	// override 与环境变量同时存在：per-task override 优先（与 escapeDisabled 同优先级）。
+	dir3 := t.TempDir()
+	bothState := &TaskState{TaskRef: "esc-both"}
+	bothState.Overrides.AcceptanceGate = "disable"
+	if ok, reasons := CheckAcceptanceRegistered(dir3, bothState); !ok {
+		t.Fatalf("override+env 应放行, reasons: %v", reasons)
+	}
+	bothEntries, err := checklog.LoadForTask(dir3, bothState.TaskRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range bothEntries {
+		if bothEntries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&bothEntries[i]) == "acceptance-gate" {
+			if got := checklog.EscapeReasonOf(&bothEntries[i]); got != checklog.EscapeReasonOverride {
+				t.Errorf("override 与 env 同时存在时 reason=%q，想要 %q", got, checklog.EscapeReasonOverride)
+			}
+			if got := bothEntries[i].Meta["escape.owner"]; got != bothState.TaskRef {
+				t.Errorf("override 与 env 同时存在时 owner=%q，想要 %q", got, bothState.TaskRef)
+			}
+			return
+		}
+	}
+	t.Fatal("override+env 逃生应写 acceptance-gate 记录")
+}
+
+// TestCheckAcceptanceFresh_EscapeMetaEnv：验收新鲜度门禁的 env 逃生同样如实记 env/env。
+func TestCheckAcceptanceFresh_EscapeMetaEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FORGE_ACCEPTANCE_GATE", "disable")
+	state := &TaskState{TaskRef: "fresh-env", Acceptance: []AcceptanceCriterion{{Run: "go version"}}}
+	if ok, reasons := CheckAcceptanceFresh(dir, state); !ok {
+		t.Fatalf("env 逃生应放行, reasons: %v", reasons)
+	}
+	entries, err := checklog.LoadForTask(dir, state.TaskRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range entries {
+		if entries[i].Check == checklog.CheckEscapeHatch && checklog.EscapeGateOf(&entries[i]) == "acceptance-gate" {
+			if got := checklog.EscapeReasonOf(&entries[i]); got != checklog.EscapeReasonEnv {
+				t.Errorf("env 的 reason=%q，想要 %q", got, checklog.EscapeReasonEnv)
+			}
+			if got := entries[i].Meta["escape.owner"]; got != "env" {
+				t.Errorf("env 的 owner=%q，想要 env", got)
+			}
+			return
+		}
+	}
+	t.Fatal("env 逃生应写 acceptance-gate 记录")
+}
+
 // TestConventionsDefaultAcceptance_FromProfile: a conventions profile with
 // build/test/lint commands yields exactly those criteria, stamped conventions
 // (Expected empty = exit-code-0 checks). No profile → nil (caller keeps old

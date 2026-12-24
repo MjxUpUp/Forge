@@ -137,7 +137,7 @@ func RunTaskWild(cmd *cobra.Command, args []string) error {
 		Source:    checklog.EvidenceDeterministic,
 		Level:     checklog.LevelWarn,
 		Meta: map[string]string{
-			"gate": "task-wild", "reason": "declarative", "owner": owner,
+			"escape.gate": "task-wild", "escape.reason": checklog.EscapeReasonDeclarative, "escape.owner": owner,
 			"count": fmt.Sprintf("%d", n), "task_active": fmt.Sprintf("%t", entry.TaskActive),
 		},
 	}

@@ -179,10 +179,13 @@ func TestTaskWildEscalatesOverQuotaAndRecordsEscapeHatch(t *testing.T) {
 		t.Fatalf("LoadAllAll: %v", err)
 	}
 	for _, e := range all {
-		if e.Check == checklog.CheckEscapeHatch && e.Meta["gate"] == "task-wild" {
+		if e.Check == checklog.CheckEscapeHatch && e.Meta["escape.gate"] == "task-wild" {
 			hatch++
-			if e.Meta["reason"] != "declarative" || e.Meta["owner"] != "anonymous" {
-				t.Errorf("escape row meta = %v, want reason=declarative owner=anonymous(空会话)", e.Meta)
+			if e.Meta["escape.reason"] != "declarative" || e.Meta["escape.owner"] != "anonymous" {
+				t.Errorf("escape row meta = %v, want escape.reason=declarative escape.owner=anonymous(空会话)", e.Meta)
+			}
+			if got := checklog.EscapeGateOf(&e); got != "task-wild" {
+				t.Errorf("EscapeGateOf=%q，想要 task-wild（新键名 escape.gate）", got)
 			}
 		}
 	}

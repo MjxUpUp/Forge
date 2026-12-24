@@ -656,6 +656,7 @@ var escapeDebtText = map[string]string{
 var escapeNoDebt = map[string]string{
 	"work-activity":                 "节奏门禁：不替代任何验证声明",
 	taskpipeline.EscapeGateRedFirst: "已由「先失败证明」一行披露（已豁免的记录不算有效的先失败证明）",
+	"task-wild":                     "一次性小改的申报（declarative）——不是验证门禁的逃生，只进 checklog 全局流、不挂任务（不进任务交付单库存）",
 }
 
 // reportDisclosesRedFirstWaiver 报告交付单的「先失败证明」一行会不会写出 red-first 的豁免。
