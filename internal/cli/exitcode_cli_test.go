@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,9 @@ func TestHardFailureExitsOne(t *testing.T) {
 	if code != 1 {
 		t.Errorf("change check 未通过应退出 1，got %d\n%s", code, out)
 	}
+	if !strings.Contains(out, "证据不成立") {
+		t.Errorf("change check 应输出未通过的判词（证明确实走到了结论分支）：\n%s", out)
+	}
 
 	// docs lint：硬失败（D1 禁令短语）同样退出 1。
 	bad := filepath.Join(tmpDir, "bad.md")
@@ -30,6 +34,9 @@ func TestHardFailureExitsOne(t *testing.T) {
 	out, _, code = runForge(t, tmpDir, "docs", "lint", bad)
 	if code != 1 {
 		t.Errorf("docs lint 硬失败应退出 1，got %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "硬失败 1") {
+		t.Errorf("docs lint 应输出硬失败判词（证明确实走到了结论分支）：\n%s", out)
 	}
 
 	// 对照：通过时仍然退出 0。

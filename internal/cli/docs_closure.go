@@ -16,7 +16,7 @@ var (
 )
 
 // docs closure：把「命令树 ↔ 活文档」的闭合情况打印出来。exit code 与
-// docs lint 对齐：0=无漂移（或未 --strict），2=--strict 下存在漂移。
+// docs lint 对齐：0=无漂移（或未 --strict），1=--strict 下存在漂移。
 var docsClosureCmd = &cobra.Command{
 	Use:   "closure [--json] [--strict]",
 	Short: "能力面闭合表：命令树与活文档（README/docs/reference/协议模板/AGENTS.md）的漂移",
