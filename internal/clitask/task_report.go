@@ -635,11 +635,13 @@ func formatTierCounts(counts map[string]int) string {
 
 // escapeDebtText 是现行写入方会写的门禁 → 它免掉的是哪项验证（价-1a）。
 var escapeDebtText = map[string]string{
-	"acceptance-gate":    "验收链（登记/新鲜度/质量）经逃生放行——考卷缺位或弱考卷未拦",
-	"self-report":        "checklist 自报一致性未核对——虚报进度形态未经检验",
-	"held-out":           "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知",
-	"finding-regression": "finding 的修复无回归测试（--none 申辩）——修复未自证",
-	"goal-contract":      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
+	"acceptance-gate":                    "验收链（登记/新鲜度/质量）经逃生放行——考卷缺位或弱考卷未拦",
+	"self-report":                        "checklist 自报一致性未核对——虚报进度形态未经检验",
+	"held-out":                           "held-out 双套件 gap 检测经逃生跳过——测试泛化缺口未知",
+	"finding-regression":                 "finding 的修复无回归测试（--none 申辩）——修复未自证",
+	"goal-contract":                      "goal 契约在任务启动后被改动或读不到，经逃生放行——之后的目标没有重新钉过契约",
+	taskpipeline.EscapeGateAllowGreen:    "先失败证明被 --allow-green 豁免：开工时红判据已经通过，没有有效的先失败证明",
+	taskpipeline.EscapeGateEmptyCriteria: "带 --change 启动但零验收判据（--allow-empty-criteria）——考卷缺位",
 	// red-first 的债行只在「先失败证明」一行没有披露这次豁免时出现（任务用同一个名字
 	// 重开过）。正常情况下那一行已经写了，这里不重复。
 	taskpipeline.EscapeGateRedFirst: "先失败证明已豁免：放行的是没有跑到测试的红记录，不算有效的先失败证明；这次豁免来自同名的上一次任务，没有出现在「先失败证明」一行里",

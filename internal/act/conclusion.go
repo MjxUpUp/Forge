@@ -86,9 +86,10 @@ type Conclusion struct {
 	//
 	// ReviewRounds：评审轮次数（同一 reviewer 复审的轮次史）。
 	ReviewRounds int `json:"review_rounds,omitempty"`
-	// Escapes counts escape-hatch overrides plus waived checks on the task.
+	// Escapes counts escape-hatch records actually written for the task
+	// (triggered escapes only; same source as the task's escape inventory).
 	//
-	// Escapes：逃生舱（override / 豁免）次数——被免掉的门禁数，不是分数。
+	// Escapes：实际触发过的逃生记录条数（触发了才算，与逃生舱库存同源），不是分数。
 	Escapes     int       `json:"escapes,omitempty"`
 	CompletedAt time.Time `json:"completed_at"`
 	// RetrospectiveNudge: weak evidence (Unverified/Weak) → true.
