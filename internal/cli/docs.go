@@ -19,11 +19,11 @@ var (
 	docsLintJSON bool
 )
 
-// exit code 契约与 skills validate 对齐：0=全部通过（或仅建议），
-// 2=存在硬失败。
+// exit code 契约：0=全部通过（或仅建议），1=存在硬失败（退出码统一为 1，
+// 2 只留给内部崩溃）。
 var docsLintCmd = &cobra.Command{
 	Use:   "lint [paths...] [--base <rev>]",
-	Short: "L1 文档 lint：禁令短语/必填章节/结论枚举/篇幅/结论位置（exit code: 0=通过 2=硬失败）",
+	Short: "L1 文档 lint：禁令短语/必填章节/结论枚举/篇幅/结论位置（exit code: 0=通过 1=硬失败）",
 	Long: `forge docs lint 对 markdown 产物跑 L1 确定性检查（D1-D11）：
   - D1/D2 禁令短语与无证据整体结论（hard）
   - D3 围栏外复述 diff（advisory）
@@ -108,9 +108,8 @@ func runDocsLint(cmd *cobra.Command, args []string) error {
 	if hardCount > 0 {
 		// 此前是 os.Exit(2)——它会绕过 cobra 链上所有 defer 清理，也绕过 Execute
 		// 的 panic 恢复盘（os.Exit 不执行 defer）。返回 errHardExit 哨兵让这些安全
-		// 网保持生效；Execute 映射为 exit 2（结论已在上方打印——不加多余 stderr 行）。
-		// 退出码契约不变（阶段 D 起没有 hook 宿主，消费方是 CI/脚本）：
-		// `forge docs lint` 0=通过 / 2=硬失败。
+		// 网保持生效；Execute 映射为 exit 1（结论已在上方打印——不加多余 stderr 行）。
+		// 退出码契约（统一为 1，2 只留给内部崩溃）：`forge docs lint` 0=通过 / 1=硬失败。
 		return errHardExit
 	}
 	return nil

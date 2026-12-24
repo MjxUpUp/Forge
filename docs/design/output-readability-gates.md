@@ -37,7 +37,7 @@ AI 产物可读性差，两个维度：
 
 - `internal/doclint/rules.go`：D1 禁令短语（`综上所述`/`基本可以`/`问题不大` 等）、D2 无证据整体结论、D3 围栏外复述 diff、D4 通过断言无证据标记、D5 必填章节、D6 结论枚举（GO/NO-GO）、D7 篇幅上限。硬/建议分级同 skillsqa 的 RuleDescriptions 模式。
 - `internal/doclint/lint.go`：`LintFile/LintText`，行级 Issue。豁免三层：路径（vendor/dist/testdata/归档/CHANGELOG/decisions 等，清单见 `internal/doclint/lint.go`）、文件头 skip 标记、行内代码与围栏引用（引用短语是数据不是使用）。模板文件（`template-*.md`）豁免 D5-D7 实例规则——模板是结构定义不是填写实例。
-- `forge docs lint [paths|--base <rev>]`（`internal/cli/docs.go`）：exit code 契约 0=通过 2=硬失败（对齐 skills validate）。
+- `forge docs lint [paths|--base <rev>]`（`internal/cli/docs.go`）：exit code 契约 0=通过 1=硬失败。
 - **注入文本从同一表渲染**：`skillgen/qualitygen.go` 的「回复详略规则」章节经 `doclint.RenderBannedPhrasesForSkill()` 渲染，`claudemd.go` 基本规则第 7 条给指针——禁止手抄第二份（漂移由 qualitygen_test 的逐短语断言守卫）。
 
 ### L2 — rubric 与证据

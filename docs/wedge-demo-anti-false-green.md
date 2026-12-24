@@ -46,7 +46,7 @@ forge change phase bad
 forge change verify bad
 ```
 
-预期：【已实跑】退出码 2，输出里有
+预期：【已实跑】退出码 1，输出里有
 
 ```
 ❌ [1] go test -run TestNoSuchName ./... — 选择器未匹配任何测试（go test 退出 0，但 no tests to run）

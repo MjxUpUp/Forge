@@ -60,16 +60,19 @@ func SetVersion(v, c, d string) {
 }
 
 // hardExitError 是「结论走进程退出码而非 stderr 散文」的命令哨兵（docs lint：
-// 硬失败 ⇒ exit 2）。从 RunE 返回它（而非在 RunE 里 os.Exit）让 cobra 的 defer
+// 硬失败 ⇒ exit 1）。从 RunE 返回它（而非在 RunE 里 os.Exit）让 cobra 的 defer
 // 清理与 Execute 的 panic 恢复盘保持生效——os.Exit 跳过所有 defer，旧的 RunE 内
-// 退出等于裸奔。Execute 把它映射为 os.Exit(2) 且不额外打印：命令已输出自己的
-// 结论，（历史分支 HookBlockError 已随阶段 D 删除）。
+// 退出等于裸奔。Execute 把它映射为 os.Exit(1) 且不额外打印：命令已输出自己的
+// 结论（历史分支 HookBlockError 已随阶段 D 删除）。
+//
+// 退出码契约统一为 1：门禁/检查的「未通过」结论与普通错误一样退出 1；
+// 2 只留给内部崩溃（panic，见 Execute 的 recover）。
 type hardExitError struct{}
 
-func (e *hardExitError) Error() string { return "hard failure (exit 2)" }
+func (e *hardExitError) Error() string { return "hard failure (exit 1)" }
 
-// errHardExit 是「硬失败 ⇒ exit 2」退出码契约的共享哨兵实例（目前 docs lint；
-// skills validate 等同款后续可迁移——不在本次允许改动文件清单内）。
+// errHardExit 是「硬失败 ⇒ exit 1」退出码契约的共享哨兵实例（change verify/check、
+// docs lint、compat report 等以退出码传达「未通过」结论的命令）。
 var errHardExit error = &hardExitError{}
 
 // straySubcommand 预检「非可执行父命令 + 多余位置参数」：cobra 对这类输入
@@ -98,9 +101,8 @@ func Execute() {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "forge: internal panic: %v\n", r)
-			// 退出码语义：2 表示内部故障（普通 CLI 用法下的任意非零码）。
-			// 阶段 D 起没有 hook 子命令，因此不再有 hook 专用的 fail-open 分支：
-			// 崩溃必须读作基础设施故障，而不是门禁裁决。
+			// 退出码语义：门禁/检查的「未通过」统一退出 1（见 hardExitError），
+			// 2 只表示内部崩溃——崩溃必须读作基础设施故障，而不是门禁裁决。
 			os.Exit(2)
 		}
 	}()
@@ -109,11 +111,11 @@ func Execute() {
 		os.Exit(1)
 	}
 	if err := rootCmd.Execute(); err != nil {
-		// 以退出码传达结论的命令（docs lint 硬失败）：结论已由命令自身打印，此处不再回显。
-		// 读退出码的消费方（docs lint：2=硬失败）相对旧的 RunE 内 os.Exit(2) 零变化。
+		// 以退出码传达结论的命令（硬失败）：结论已由命令自身打印，此处不再回显。
+		// 退出码统一为 1——硬失败与普通错误同码，2 只留给内部崩溃（panic）。
 		var hex *hardExitError
 		if errors.As(err, &hex) {
-			os.Exit(2)
+			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

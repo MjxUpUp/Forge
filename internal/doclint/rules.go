@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// Severity distinguishes hard failures (gate/CLI exit 2) from advisories.
+// Severity distinguishes hard failures (gate/CLI exit 1) from advisories.
 //
-// Severity 区分硬失败（门禁/CLI exit 2）与建议（仅记录不阻断）。
+// Severity 区分硬失败（门禁/CLI exit 1）与建议（仅记录不阻断）。
 type Severity string
 
 const (

@@ -16,7 +16,7 @@ var (
 )
 
 // docs closure：把「命令树 ↔ 活文档」的闭合情况打印出来。exit code 与
-// docs lint 对齐：0=无漂移（或未 --strict），2=--strict 下存在漂移。
+// docs lint 对齐：0=无漂移（或未 --strict），1=--strict 下存在漂移。
 var docsClosureCmd = &cobra.Command{
 	Use:   "closure [--json] [--strict]",
 	Short: "能力面闭合表：命令树与活文档（README/docs/reference/协议模板/AGENTS.md）的漂移",
@@ -27,7 +27,7 @@ var docsClosureCmd = &cobra.Command{
   - 只报「路径开头就对不上」的引用（整条命令被删或改名）；
   - 同一行写了「已删除 / 已移除 / deprecated」的按历史语境豁免。
 
---strict 下有漂移即 exit 2。它不阻断 verify 封印（封印只认判据实跑），
+--strict 下有漂移即 exit 1。它不阻断 verify 封印（封印只认判据实跑），
 但会进 verify 摘要：文档教了不存在的动作，是 review 该看到的事实。`,
 	RunE: runDocsClosure,
 }
