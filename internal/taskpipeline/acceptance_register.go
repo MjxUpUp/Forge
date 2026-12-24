@@ -65,7 +65,8 @@ func CheckAcceptanceRegistered(root string, state *TaskState) (ok bool, reasons 
 		return true, nil
 	}
 	if escapeDisabled(state, escapeAcceptanceGate, acceptanceGateDisableEnv) {
-		row := checklog.EscapeHatchEntry("acceptance-gate", checklog.EscapeReasonOverride, state.TaskRef,
+		reason, owner := acceptanceGateOrigin(state)
+		row := checklog.EscapeHatchEntry("acceptance-gate", reason, owner,
 			`escape-hatch: acceptance registration gate bypassed — task completed with ZERO registered acceptance criteria (per-task override or FORGE_ACCEPTANCE_GATE=disable)`)
 		row.TaskRef = state.TaskRef
 		recordAudit(root, row)

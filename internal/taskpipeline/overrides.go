@@ -29,6 +29,16 @@ func escapeDisabled(state *TaskState, which, envVar string) bool {
 	return os.Getenv(envVar) == "disable"
 }
 
+// acceptanceGateOrigin 返回 acceptance-gate 逃生记录应记的 reason/owner：
+// per-task override 优先于环境变量（与 escapeDisabled 同一优先级）。两者都放行，
+// 但审计记录必须如实写出是哪条路径生效——否则事后分不出任务级豁免与环境变量。
+func acceptanceGateOrigin(state *TaskState) (reason, owner string) {
+	if state != nil && state.Overrides.AcceptanceGate == "disable" {
+		return checklog.EscapeReasonOverride, state.TaskRef
+	}
+	return checklog.EscapeReasonEnv, "env"
+}
+
 // EscapeGateRedFirst 是先失败证明豁免在审计记录里使用的检查名。
 const EscapeGateRedFirst = "red-first"
 

@@ -19,6 +19,7 @@ const (
 	EscapeReasonEnv         = "env"               // 环境变量形式（CI/测试/一次性）
 	EscapeReasonTimebox     = "timebox"           // 时间盒内暂时跳过
 	EscapeReasonUnspecified = "unspecified"       // 未声明（默认——聚合时单独计数，推动补 reason）
+	EscapeReasonDeclarative = "declarative"       // 申报型（forge task wild 的一次性小改申报）
 )
 
 // EscapeHatchEntry 构造一条带 reason/owner 元数据的逃生舱行。
