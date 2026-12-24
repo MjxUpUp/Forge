@@ -39,7 +39,7 @@ func init() {
 	changeStatusCmd.Flags().Bool("json", false, "JSON 格式输出")
 	changeGateCmd.Flags().Int("task", 0, "tasks.md 里的任务序号（从 1 开始）")
 	changeGateCmd.Flags().Duration("timeout", change.DefaultCheckTimeout, "单条判据的超时")
-	changeCheckCmd.Flags().Bool("staged", false, "只看暂存区（pre-commit 用；暂存区出现 spec/changes/ 之外的改动则退化为全量）")
+	changeCheckCmd.Flags().Bool("staged", false, "只看暂存区（pre-commit 用；提交时只拦验证失败与证据失效，不拦从未封印；暂存区出现 spec/changes/ 之外的改动则退化为全量）")
 	changeCheckCmd.Flags().Bool("json", false, "JSON 格式输出")
 	changeAgentsCmd.Flags().String("pointers", "", "同时维护指向 AGENTS.md 的指针文件：claude / cursor / all / none（缺省只维护已存在的 CLAUDE.md；.cursor/rules/ 目录存在时补 forge.mdc）")
 	changeAgentsCmd.Flags().Bool("check", false, "只检查不写：块头指纹与命令面附录是否与当前命令树一致（末行输出 drift: N，漂移时非 0 退出）")
@@ -120,12 +120,13 @@ all；--pointers none 完全不动指针。
 
 var changeCheckCmd = &cobra.Command{
 	Use:   "check [--staged] [--json]",
-	Short: "检查每个未归档 change 的证据是否成立（CI 与 pre-commit 的判据）",
-	Long: `每个未归档 change 都必须有一份与当前代码和判据一致的封印证据，
+	Short: "检查每个未归档 change 的证据是否成立（合并前的判据；--staged 是提交时的判据）",
+	Long: `每个未归档 change 在合并前都必须有一份与当前代码和判据一致的封印证据，
 否则退出码 2。这不是"检查有没有写文档"，是"别把没验证过的改动合进去"：
 
-  forge change check            # 全部未归档 change（CI 用）
-  forge change check --staged   # pre-commit 用：只看暂存区；出现代码等
+  forge change check            # 全部未归档 change（CI 用）：未封印、验证失败、证据失效都拦
+  forge change check --staged   # pre-commit 用：只看暂存区；提交时不拦「从未封印」的
+                                # 中间态，只拦最新一次验证失败与证据已失效；出现代码等
                                 # 其他改动时退化为全量（代码变了证据可能失效）`,
 	Args: cobra.NoArgs,
 	RunE: runChangeCheck,
@@ -821,7 +822,12 @@ func runChangeCheck(cmd *cobra.Command, _ []string) error {
 		// 明确的"没东西可查"：pre-commit 不该按住提交，CI 也不该因此变红。
 		return printChangeCheckSkipped(asJSON, skipped)
 	}
-	problems, checked, err := change.CheckProblems(root, only)
+	// --staged 是提交时的检查：不拦「从未封印」的 change（合并前的完整判据见不带 --staged 时）。
+	at := change.AtMerge
+	if staged {
+		at = change.AtCommit
+	}
+	problems, checked, err := change.CheckProblemsAt(root, only, at)
 	if errors.Is(err, change.ErrNoSpec) {
 		return printChangeCheckSkipped(asJSON, "spec/changes/ 还不存在——没有可检查的 change")
 	}
