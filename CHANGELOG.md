@@ -1,5 +1,76 @@
 # Changelog
 
+## [5.0.0](https://github.com/MjxUpUp/Forge/compare/v4.0.0...v5.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **compat:** 阻断位点面改为 AST 扫描，纳入 CLI 层直接返回错误的阻断
+* **cli:** 退出码统一为 1——门禁/检查未通过退出 1，2 只留给内部崩溃
+* **task:** 移除对应检查已删除的逃生舱开关及其残留代码
+
+### Features
+
+* **cli:** 退出码统一为 1——门禁/检查未通过退出 1，2 只留给内部崩溃 ([0d97c91](https://github.com/MjxUpUp/Forge/commit/0d97c913d08da2723825b137793d985640ce7902))
+* **compat:** 阻断位点面改为 AST 扫描，纳入 CLI 层直接返回错误的阻断 ([1c61649](https://github.com/MjxUpUp/Forge/commit/1c616492763b063cbab31f764267b223ac87dea3))
+* **red-first:** 给先失败证明补上带理由的豁免 ([00590dc](https://github.com/MjxUpUp/Forge/commit/00590dcab49b16d248f0aa8b962435b3be64534e))
+* **task:** goal 契约阻断补齐任务级豁免，拒绝文案写明首发即阻断 ([787af6c](https://github.com/MjxUpUp/Forge/commit/787af6c4ceec357b3a9c97935d24b79d13d959f2))
+* **taskpipeline:** 完成事实的逃生次数统一为实际触发的逃生记录条数 ([ff4aef9](https://github.com/MjxUpUp/Forge/commit/ff4aef94974be1dd2c825b0e4aa1a8fa71df7875))
+
+
+### Bug Fixes
+
+* **agentproto:** 幻影子命令的判定只在反引号里做，避免英文散文误报 ([1a3461a](https://github.com/MjxUpUp/Forge/commit/1a3461a3985d61f2ee809cf64050137c807a9c92))
+* **change:** 按评审修正 --staged 的输出文案与过时文档 ([b1a0c27](https://github.com/MjxUpUp/Forge/commit/b1a0c276cd2a25f707720c441cb5ffb29e07af11))
+* **change:** 提交时的检查不拦「从未封印」，只拦验证失败与证据失效 ([774ff2b](https://github.com/MjxUpUp/Forge/commit/774ff2b88d1dab308bc4508704b911f28fdb069b))
+* **checks:** 守卫脚本的二进制必须显式指定，并打印被测二进制的版本 ([67753a9](https://github.com/MjxUpUp/Forge/commit/67753a9ddef8bbcf1316c4dd88c83f200fa3107f))
+* **checks:** 没指定二进制的两种形态按同一种方式拒绝 ([169d3a9](https://github.com/MjxUpUp/Forge/commit/169d3a9c097bdd373ac01c389a9d3b79dcc201f7))
+* **checks:** 需要二进制参数的守卫脚本开头报告实际测试的二进制 ([18d4a53](https://github.com/MjxUpUp/Forge/commit/18d4a53c14b2f57751d547c16088b3f528077c1a))
+* **clitask:** 开工豁免逃生记录等状态落盘成功后再写；补测试与注释 ([6123241](https://github.com/MjxUpUp/Forge/commit/61232411600fbedfd0aa546c1f3730b62dbdedfe))
+* **cli:** 按评审补齐 docs lint / README 的退出码描述并加强断言 ([f417c20](https://github.com/MjxUpUp/Forge/commit/f417c201b7e56f154c42e0ed3f39dabe29f0f8ac))
+* **compat,clitask:** 按评审收紧 AST 判定、解析失败 fail-visible，并补齐同类阻断转写 ([a2de399](https://github.com/MjxUpUp/Forge/commit/a2de39904ed96ac606830cedf6343d977c921158))
+* **compat:** 兼容性报告区分「新增参数」和「删除参数」 ([fa45a5d](https://github.com/MjxUpUp/Forge/commit/fa45a5d9213846b8fd7e131c0a1e6a519a36f3a7))
+* **docs:** 逃生舱清单与实际对齐；命令引用检查认得出只接受子命令的父命令后面的幻影子命令 ([1a98748](https://github.com/MjxUpUp/Forge/commit/1a98748f2e76ffdf22f4f39c1c15f6c54ae96132))
+* **evals:** 历史状态标注的 core-only 版本写准为 4.0 ([1d86233](https://github.com/MjxUpUp/Forge/commit/1d862330ee80919a944c928cacbe1051626f6e79))
+* **evidence:** 未执行的检查不计入证据，也不算作代理的声称 ([a727f8e](https://github.com/MjxUpUp/Forge/commit/a727f8e0182e8e64c4fbaaa8db2c997240806cff))
+* **evidence:** 节奏类逃生判定按评审意见收尾 ([dbe2f66](https://github.com/MjxUpUp/Forge/commit/dbe2f666c9991af52c24aac751c3104db5fcdc4f))
+* **evidence:** 节奏类逃生判定的样本与注释改准，漂移守护补环境变量路径 ([de8a4cc](https://github.com/MjxUpUp/Forge/commit/de8a4ccde797b228c3e99e4662bd8f379b82bfce))
+* **evidence:** 节奏类逃生的判定只看记录的固定开头 ([3979da3](https://github.com/MjxUpUp/Forge/commit/3979da343738fa2947ad8fcec1a24f936b56fdab))
+* **red-first:** 「是否被豁免」只保留一份判定，事实清单与完成检查一致 ([d7d5c41](https://github.com/MjxUpUp/Forge/commit/d7d5c4139b24ae61c7cecc35b4e432437dd230d3))
+* **red-first:** 任务完成记录里，被豁免的红记录不计入先失败证明的尝试数 ([790774c](https://github.com/MjxUpUp/Forge/commit/790774c12325c77ec97b3a3109f9488646c964cf))
+* **red-first:** 命令失败了但没有任何输出的红记录不算 ([5139da4](https://github.com/MjxUpUp/Forge/commit/5139da4367befd30e2dc6c030d42b2ae1dda69a3))
+* **red-first:** 在截断前的完整输出上判定红记录，补上漏掉的形态，文档同步 ([b7c89f4](https://github.com/MjxUpUp/Forge/commit/b7c89f446adf7982068ba0f59edca79ccd4d1dc9))
+* **red-first:** 复审指出的三处收尾 ([a9ca896](https://github.com/MjxUpUp/Forge/commit/a9ca896bcbf14bdb2c3f3a9aa57fb670fbd1efb4))
+* **red-first:** 完成门禁也检查「先失败证明是否已登记」 ([abcdbee](https://github.com/MjxUpUp/Forge/commit/abcdbee60c58cbe68f21d4936bb74951dbbd2c14))
+* **red-first:** 完成门禁也检查先失败证明，与 task complete 同口径 ([f8c9b0f](https://github.com/MjxUpUp/Forge/commit/f8c9b0f2a69f462f1e8ca0cf7029a4dc924ca763))
+* **red-first:** 按第三轮评审修正措辞与测试辅助进程 ([158a3ce](https://github.com/MjxUpUp/Forge/commit/158a3ce350c37396eb48c99285f14b8172da7311))
+* **red-first:** 收窄豁免的范围，修复独立评审找到的绕过 ([2e07f50](https://github.com/MjxUpUp/Forge/commit/2e07f50d50a74dcbd3f3b0d7e7dcfa58fc562446))
+* **red-first:** 红记录必须是测试真的跑过并失败，不接受找不到测试文件或模块 ([aa44ac5](https://github.com/MjxUpUp/Forge/commit/aa44ac52c89f7033c3c407c174d21d5cafeb30c3))
+* **red-first:** 补上接线测试，修正旧记录的判断，避免误拒混合运行 ([aa88dfc](https://github.com/MjxUpUp/Forge/commit/aa88dfc6499dfd1f539ef11bd9e4c9544d83dd5c))
+* **report:** 交付单的逃生债对齐真实写入的逃生记录 ([bd8f6e0](https://github.com/MjxUpUp/Forge/commit/bd8f6e0095783563bc9591bff3e6bfd28a618768))
+* **report:** 任务用同一个名字重开后，先失败证明的豁免不再从交付单上消失 ([488c050](https://github.com/MjxUpUp/Forge/commit/488c050a5cf7386db8a8add43a564db48e889af2))
+* **report:** 重开任务的逃生债行不再写错方位；披露判断与写入方同一口径 ([00cc64c](https://github.com/MjxUpUp/Forge/commit/00cc64cd52745889ced7c5ad8296434042326915))
+* **report:** 错树守护的逃生债说明按实际行为改准，对账守护补上盲区 ([4d3bbdf](https://github.com/MjxUpUp/Forge/commit/4d3bbdf41d8fe53ccc1f516f9010f5c1440d89fd))
+* **task:** --branch 被拒绝时给出的出路逐条实测可行；文档里用 --branch 的流程补上提交这一步 ([f17ef67](https://github.com/MjxUpUp/Forge/commit/f17ef67d78426dc2ec9d656d5bb7f195f7abfd1e))
+* **task:** --worktree 这条出路补上 --goal-file；stash 这条出路补上恢复的断言 ([c108067](https://github.com/MjxUpUp/Forge/commit/c1080675692f5609195a31bbd95d40a7e8cde638))
+* **task:** forge task override 如实说明哪些开关已经没有效果 ([3906e98](https://github.com/MjxUpUp/Forge/commit/3906e9874f6095d869366790ea394dc1a8af9435))
+* **taskpipeline,clitask:** 按评审补齐逃生元数据的优先级断言与 work-activity 来源判定 ([edac333](https://github.com/MjxUpUp/Forge/commit/edac333efcfe4a0394cbd05896352cd83f83b39a))
+* **taskpipeline,clitask:** 逃生记录元数据如实区分 env 与 override，task wild 用 escape.* 键名 ([381eca7](https://github.com/MjxUpUp/Forge/commit/381eca7073660d97554da42fce47da1a607b4de0))
+* **task:** retain deprecated override keys for signatures ([6f61870](https://github.com/MjxUpUp/Forge/commit/6f618707efe34f651ef6043e4f386e92d6a269fd))
+* **task:** task start --branch 在工作树有未提交改动时不再切换分支 ([37ee7d2](https://github.com/MjxUpUp/Forge/commit/37ee7d22de9c968728f3d14aa225e34e245ce40f))
+* **task:** task start --branch 在工作树有未提交改动时拒绝执行 ([1334a5b](https://github.com/MjxUpUp/Forge/commit/1334a5b933164a3ec2c4b6428fa00d8f2d4fdf2c))
+* **task:** task start 的验收预跑按判据本来的意思判定，并说明不通过的原因 ([f5d91c0](https://github.com/MjxUpUp/Forge/commit/f5d91c04b9813b986e58784d40b8f3694487ab88))
+* **task:** 无效开关不再计入完成事实的「逃生次数」；override 的用法行与简介改准 ([32e9881](https://github.com/MjxUpUp/Forge/commit/32e9881d66dbd955664bbf06cfb84fbc8502e348))
+* **task:** 目标契约豁免按评审意见收尾 ([ef3a179](https://github.com/MjxUpUp/Forge/commit/ef3a1797fbea9248be99dd8cc6f6668c57b0c8fd))
+* **task:** 目标契约豁免的显示与路径守卫按复审意见收尾 ([abf4a0e](https://github.com/MjxUpUp/Forge/commit/abf4a0ef4b8892dab326a26b58c0399d8289b781))
+* **task:** 预跑不通过的原因分清超时与命令不存在，空跑先于期望输出 ([37cb994](https://github.com/MjxUpUp/Forge/commit/37cb99407fb91a1f3f26465f243b35da4f48b3d1))
+* **task:** 预跑超时原因里的秒数只定义一处；原因措辞补上「被中止」 ([58f080c](https://github.com/MjxUpUp/Forge/commit/58f080c3bec61be968b0cb55137da24d5d592232))
+
+
+### Code Refactoring
+
+* **task:** 移除对应检查已删除的逃生舱开关及其残留代码 ([27ffcee](https://github.com/MjxUpUp/Forge/commit/27ffcee2e2544d1861483eeb82d8bc466ced4c34))
+
 ## [4.0.0](https://github.com/MjxUpUp/Forge/compare/v3.0.1...v4.0.0) (2026-11-24)
 
 ### ⚠ 破坏性变化（core-only，2026-11-24）
