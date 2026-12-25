@@ -1,7 +1,9 @@
 # 沙箱 oracle 考卷（v0）
 
+> 状态：历史。4.0（core-only）起 `forge eval` 评测命令已移除，本目录只作考卷与数据存档，文中命令不可再执行。
+
 变更级考卷：一条变更进去，输出它有没有被拦下、拦得对不对、没有 held-out 时会漏多少。
-设计说明见 [docs/design/sandbox-oracle.md](../../docs/design/sandbox-oracle.md)。
+设计说明原在 `docs/design/sandbox-oracle.md`（已随 4.0 core-only 精简删除）。
 
 ## 跑
 

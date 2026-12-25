@@ -7,16 +7,19 @@
 # 本脚本只校验 canonical，不校验覆盖层。
 #
 # 用法：
-#   bash scripts/check-routes.sh                 # 校验默认 <skills-root>/skill-routing/routes.json
-#   ROUTES_FILE=/path/to/routes.json bash scripts/check-routes.sh
+#   bash skills-forge/skill-routing/scripts/check-routes.sh   # 校验默认 skills-forge/skill-routing/routes.json
+#   ROUTES_FILE=/path/to/routes.json bash skills-forge/skill-routing/scripts/check-routes.sh
 #
 # 退出码：0 = 全部引用存在；1 = 有死路由或环境缺 jq/路由表
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SKILLS_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ROUTES="${ROUTES_FILE:-$SKILLS_ROOT/skill-routing/routes.json}"
+# 本脚本位于 skills-forge/skill-routing/scripts/，被校验的 canonical skills 在仓库根 skills/。
+# 3a1d648d 把 skill-routing 迁入 skills-forge/ 后，旧写法 ../.. 会把根解析到 skills-forge/。
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+SKILLS_ROOT="$REPO_ROOT/skills"
+ROUTES="${ROUTES_FILE:-$REPO_ROOT/skills-forge/skill-routing/routes.json}"
 
 [ -f "$ROUTES" ] || { echo "check-routes: 路由表不存在: $ROUTES" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "check-routes: 需要 jq" >&2; exit 1; }
